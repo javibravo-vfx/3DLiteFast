@@ -122,6 +122,18 @@ try {
         $result=Validate "$fixtures/triangle.$extension" $extension $false
         if($result.triangles -ne 1){throw "Unexpected geometry: $extension"}
     }
+    # The offscreen test validates the real empty window layout without a GPU.
+    $oldPlatform=$env:QT_QPA_PLATFORM
+    $env:QT_QPA_PLATFORM="offscreen"
+    try{
+        $layoutReport=Join-Path $reports "ui-layout.json"
+        $proc=Start-Process -FilePath $exe -ArgumentList @("--ui-layout-test", ('"' + $layoutReport + '"')) -PassThru -WorkingDirectory $dist
+        if(-not $proc.WaitForExit(30000)){$proc.Kill();throw "UI layout smoke timed out"}
+        if($proc.ExitCode -ne 0){throw "UI layout smoke failed ($($proc.ExitCode))"}
+        $ui=Get-Content $layoutReport -Raw | ConvertFrom-Json
+        if(-not $ui.ok){throw "Window layout failed"}
+        Write-Host "UI layout: header $($ui.header), footer $($ui.footer), viewport $($ui.canvas) of $($ui.height)"
+    } finally {$env:QT_QPA_PLATFORM=$oldPlatform}
     $deferred=Validate "$root/examples/payload.usda" "payload-deferred" $false
     $loaded=Validate "$root/examples/payload.usda" "payload-loaded" $true
     if($deferred.prims -ge $loaded.prims -or $loaded.prims -ne 4){throw "Payload composition mismatch"}

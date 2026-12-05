@@ -47,7 +47,7 @@ jobs:
       - name: Upload development preview
         uses: actions/upload-artifact@v4
         with:
-          name: 3D-Lite-Fast-0.2.0-preview-Windows-x64
+          name: 3D-Lite-Fast-0.2.1-preview-Windows-x64
           path: dist/
           if-no-files-found: error
           retention-days: 14

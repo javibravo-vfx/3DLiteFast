@@ -48,6 +48,15 @@
 #include <QToolButton>
 #include <QHBoxLayout>
 #include <QDebug>
+#include <QPainter>
+#include <QPainterPath>
+#include <QStackedWidget>
+#include <QResizeEvent>
+#include <QFont>
+#include <QFontMetrics>
+#include <QSizePolicy>
+#include <QPixmap>
+#include <QIcon>
 #include <memory>
 #include <limits>
 #include <pxr/base/plug/registry.h>
@@ -132,7 +141,7 @@ frag=vec4(mode==2?vec3(.60,.72,.77):pow(clamp(rgb,0.,1.),vec3(1./2.2)),1);})";
     }
     void paintGL()override{
         if(!ready)return;
-        glClearColor(.072f,.073f,.079f,1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+        glClearColor(24.f/255,24.f/255,24.f/255,1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
         if(!rendererError.isEmpty()||!shader)return;
         if(changed){
             uploaded=0;total=pending?pending->vertices.size():0;changed=false;
@@ -203,11 +212,73 @@ frag=vec4(mode==2?vec3(.60,.72,.77):pow(clamp(rgb,0.,1.),vec3(1./2.2)),1);})";
     }
 };
 
+
+// Original lightweight line icons, shared stroke weights and no native folder glyph.
+static QIcon lineIcon(const QString&name){
+    QIcon icon;
+    for(int pixels:{20,40,60}){
+        QPixmap pix(pixels,pixels);pix.fill(Qt::transparent);
+        QPainter p(&pix);p.setRenderHint(QPainter::Antialiasing);p.scale(pixels/24.,pixels/24.);
+        QPen pen(QColor("#e4e4e4"),1.65,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin);
+        p.setPen(pen);p.setBrush(Qt::NoBrush);
+        if(name=="open"){
+            QPainterPath a;a.moveTo(3,6);a.lineTo(9,6);a.lineTo(11,8);a.lineTo(21,8);a.lineTo(21,19);a.lineTo(3,19);a.closeSubpath();p.drawPath(a);p.drawLine(QPointF(3,11),QPointF(21,11));
+        }else if(name=="fit"){
+            p.drawEllipse(QPointF(12,12),6.4,6.4);
+            p.drawLine(QPointF(12,2),QPointF(12,9));p.drawLine(QPointF(12,15),QPointF(12,22));
+            p.drawLine(QPointF(2,12),QPointF(9,12));p.drawLine(QPointF(15,12),QPointF(22,12));
+        }else if(name=="hierarchy"){
+            p.drawRoundedRect(QRectF(9,3,6,5),1,1);p.drawRoundedRect(QRectF(2,16,6,5),1,1);p.drawRoundedRect(QRectF(16,16,6,5),1,1);
+            p.drawLine(QPointF(12,8),QPointF(12,12));p.drawLine(QPointF(5,12),QPointF(19,12));p.drawLine(QPointF(5,12),QPointF(5,16));p.drawLine(QPointF(19,12),QPointF(19,16));
+        }else if(name=="fullscreen"){
+            for(auto xy:{QPointF(3,3),QPointF(21,3),QPointF(3,21),QPointF(21,21)}){
+                p.drawLine(xy,xy+QPointF(xy.x()<12?6:-6,0));p.drawLine(xy,xy+QPointF(0,xy.y()<12?6:-6));
+            }
+        }else if(name=="plus"||name=="minus"){
+            p.drawLine(QPointF(5,12),QPointF(19,12));if(name=="plus")p.drawLine(QPointF(12,5),QPointF(12,19));
+        }
+        p.end();icon.addPixmap(pix);
+    }
+    return icon;
+}
+class Header final:public QWidget{
+    QLabel* label;
+    QWidget* leftPanel; QWidget* rightPanel;
+public:
+    explicit Header(QWidget*parent=nullptr):QWidget(parent){
+        setObjectName("header");setFixedHeight(42);setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
+        auto* l=new QHBoxLayout(this);l->setContentsMargins(7,0,7,0);l->setSpacing(5);
+        leftPanel=new QWidget(this);rightPanel=new QWidget(this);leftPanel->setObjectName("headerPanel");rightPanel->setObjectName("headerPanel");
+        leftPanel->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Preferred);rightPanel->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Preferred);
+        l->addWidget(leftPanel);l->addStretch(1);l->addWidget(rightPanel);
+        label=new QLabel(this);label->setObjectName("fileTitle");label->setAlignment(Qt::AlignCenter);label->setAttribute(Qt::WA_TransparentForMouseEvents);
+        label->hide();
+    }
+    QWidget* left()const{return leftPanel;}
+    QWidget* right()const{return rightPanel;}
+    void setFileName(const QString&name){
+        label->setProperty("fullName",name);label->setToolTip(name);positionTitle();
+    }
+    void positionTitle(){
+        auto n=label->property("fullName").toString();
+        const int side=std::max(leftPanel->geometry().right()+12,width()-rightPanel->geometry().left()+12);
+        const int w=std::max(0,width()-2*side);
+        label->setGeometry(side,0,w,height());
+        label->setText(label->fontMetrics().elidedText(n,Qt::ElideMiddle,w));
+        label->setVisible(!n.isEmpty()&&w>30);label->raise();
+    }
+protected:
+    void resizeEvent(QResizeEvent*e)override{QWidget::resizeEvent(e);positionTitle();QTimer::singleShot(0,this,[this]{positionTitle();});}
+};
+
 class MainWindow final:public QMainWindow{
     Viewport*view;
     QTreeWidget*tree;
     QSlider*timeline;
-    QLabel*frameLabel,*titleLabel,*hint;
+    QLabel*frameLabel,*hint,*emptyTitle,*emptySubtitle;
+    Header*header;
+    QStackedWidget*canvas;
+    QWidget*emptyPage,*footer;
     QAction*payload;
     QProcess*worker=nullptr;
     QFutureWatcher<std::shared_ptr<Scene>> reader;
@@ -219,35 +290,52 @@ class MainWindow final:public QMainWindow{
     QSettings settings{QCoreApplication::applicationDirPath()+"/3DLiteFast.ini",QSettings::IniFormat};
 public:
     MainWindow(){
-        setWindowTitle("3D Lite Fast");resize(1200,780);setAcceptDrops(true);
+        setWindowTitle("3D Lite Fast");setWindowIcon(QIcon(":/3DLiteFast.png"));resize(1200,780);setAcceptDrops(true);
         restoreGeometry(settings.value("windowGeometry").toByteArray());
-        auto*bar=addToolBar("Viewer");bar->setMovable(false);bar->setIconSize(QSize(20,20));
-        auto*op=bar->addAction(style()->standardIcon(QStyle::SP_DirOpenIcon),"Open",this,[this]{
+        setMinimumSize(480,320);
+        // Header and footer are fixed-height, the viewport alone expands.
+        auto*root=new QWidget;auto*rootLayout=new QVBoxLayout(root);rootLayout->setContentsMargins(0,0,0,0);rootLayout->setSpacing(0);
+        header=new Header;rootLayout->addWidget(header,0);
+        auto*left=new QHBoxLayout(header->left());left->setContentsMargins(0,0,0,0);left->setSpacing(5);
+        auto*right=new QHBoxLayout(header->right());right->setContentsMargins(0,0,0,0);right->setSpacing(5);
+        auto actionButton=[&](QHBoxLayout*parent,QAction*act){
+            auto*b=new QToolButton;b->setDefaultAction(act);b->setIconSize(QSize(19,19));b->setFixedSize(30,30);b->setAutoRaise(true);parent->addWidget(b);return b;
+        };
+        auto*op=new QAction(lineIcon("open"),"Open",this);
+        connect(op,&QAction::triggered,this,[this]{
             auto p=QFileDialog::getOpenFileName(this,"Open 3D asset",{},"3D assets (*.usd *.usda *.usdc *.usdz *.obj *.abc *.glb *.gltf)");if(!p.isEmpty())open(p,false);
-        });op->setToolTip("Open asset (Ctrl+O)");
-        auto*nav=new QComboBox;nav->addItems({"Maya","3ds Max","Blender","Houdini"});nav->setToolTip("Navigation profile");bar->addWidget(nav);
-        auto*mode=new QComboBox;mode->addItems({"Shaded","Clay","Wireframe"});bar->addWidget(mode);
-        auto*frame=bar->addAction("Fit",this,[this]{if(active)view->frame(active->center,active->radius);});frame->setToolTip("Frame scene (F)");
-        payload=bar->addAction("Load payloads",this,[this]{if(active)open(active->path,!active->full);});payload->setVisible(false);
-        auto*leftSpacer=new QWidget;leftSpacer->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);bar->addWidget(leftSpacer);
-        titleLabel=new QLabel("3D Lite Fast");titleLabel->setAlignment(Qt::AlignCenter);bar->addWidget(titleLabel);
-        auto*rightSpacer=new QWidget;rightSpacer->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);bar->addWidget(rightSpacer);
-        auto*hierarchy=bar->addAction("Hierarchy");hierarchy->setCheckable(true);
-        auto*full=bar->addAction("⛶",this,[this]{isFullScreen()?showNormal():showFullScreen();});full->setToolTip("Fullscreen (F11)");
+        });op->setToolTip("Open asset (Ctrl+O)");actionButton(left,op);
+        auto*nav=new QComboBox;nav->addItems({"Maya","3ds Max","Blender","Houdini"});nav->setToolTip("Navigation profile");nav->setFixedSize(92,30);left->addWidget(nav);
+        auto*mode=new QComboBox;mode->addItems({"Shaded","Clay","Wireframe"});mode->setToolTip("Display mode");mode->setFixedSize(103,30);left->addWidget(mode);
+        auto*frame=new QAction(lineIcon("fit"),"Fit",this);connect(frame,&QAction::triggered,this,[this]{if(active)view->frame(active->center,active->radius);});frame->setToolTip("Frame scene (F)");actionButton(left,frame);
+        payload=new QAction("Load payloads",this);connect(payload,&QAction::triggered,this,[this]{if(active)open(active->path,!active->full);});
+        auto*loadPayload=new QToolButton;loadPayload->setDefaultAction(payload);loadPayload->setToolButtonStyle(Qt::ToolButtonTextOnly);loadPayload->setFixedHeight(30);left->addWidget(loadPayload);payload->setVisible(false);
+        auto*hierarchy=new QAction(lineIcon("hierarchy"),"Hierarchy",this);hierarchy->setCheckable(true);hierarchy->setToolTip("Show scene hierarchy");actionButton(right,hierarchy);
+        auto*full=new QAction(lineIcon("fullscreen"),"Fullscreen",this);connect(full,&QAction::triggered,this,[this]{isFullScreen()?showNormal():showFullScreen();});full->setToolTip("Fullscreen (F11)");actionButton(right,full);
         auto*split=new QSplitter;view=new Viewport;tree=new QTreeWidget;
         tree->setHeaderLabels({"Prim","Type"});tree->setMinimumWidth(220);
-        auto*container=new QWidget;auto*layout=new QVBoxLayout(container);layout->setContentsMargins(0,0,0,0);layout->setSpacing(0);layout->addWidget(view);
-        auto*bottom=new QWidget;auto*bl=new QHBoxLayout(bottom);bl->setContentsMargins(8,4,8,4);
-        hint=new QLabel("Drop a 3D asset here");bl->addWidget(hint,1);
-        auto*minus=new QToolButton;minus->setText("−");bl->addWidget(minus);
-        auto*plus=new QToolButton;plus->setText("+");bl->addWidget(plus);
-        auto*fit=new QToolButton;fit->setText("Fit");bl->addWidget(fit);
+        canvas=new QStackedWidget;canvas->setObjectName("canvas");canvas->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Expanding);
+        emptyPage=new QWidget;emptyPage->setObjectName("emptyPage");
+        auto*emptyLayout=new QVBoxLayout(emptyPage);emptyLayout->setContentsMargins(12,12,12,12);emptyLayout->setSpacing(12);
+        emptyLayout->addStretch(1);
+        emptyTitle=new QLabel("Open a 3D asset");emptyTitle->setObjectName("emptyTitle");emptyTitle->setAlignment(Qt::AlignCenter);emptyLayout->addWidget(emptyTitle);
+        emptySubtitle=new QLabel("Drop a file here or press Ctrl + O");emptySubtitle->setObjectName("emptySubtitle");emptySubtitle->setAlignment(Qt::AlignCenter);emptySubtitle->setWordWrap(true);emptyLayout->addWidget(emptySubtitle);
+        emptyLayout->addStretch(1);
+        canvas->addWidget(emptyPage);canvas->addWidget(view);canvas->setCurrentWidget(emptyPage);
+        split->addWidget(canvas);split->addWidget(tree);split->setStretchFactor(0,1);tree->hide();
+        rootLayout->addWidget(split,1);
+        footer=new QWidget;footer->setObjectName("footer");footer->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);footer->setFixedHeight(30);
+        auto*bl=new QHBoxLayout(footer);bl->setContentsMargins(8,1,8,1);bl->setSpacing(5);
+        hint=new QLabel;hint->setObjectName("footerHint");hint->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);bl->addWidget(hint,1);
+        auto*minus=new QToolButton;minus->setIcon(lineIcon("minus"));minus->setIconSize(QSize(17,17));minus->setFixedSize(27,26);minus->setToolTip("Zoom out");bl->addWidget(minus);
+        auto*plus=new QToolButton;plus->setIcon(lineIcon("plus"));plus->setIconSize(QSize(17,17));plus->setFixedSize(27,26);plus->setToolTip("Zoom in");bl->addWidget(plus);
+        auto*fit=new QToolButton;fit->setText("Fit");fit->setFixedSize(35,26);fit->setToolTip("Frame scene (F)");bl->addWidget(fit);
+        minus->setEnabled(false);plus->setEnabled(false);fit->setEnabled(false);
         connect(minus,&QToolButton::clicked,this,[this]{view->cam.dolly(-1);view->update();});
         connect(plus,&QToolButton::clicked,this,[this]{view->cam.dolly(1);view->update();});
         connect(fit,&QToolButton::clicked,frame,&QAction::trigger);
-        layout->addWidget(bottom);
-        split->addWidget(container);split->addWidget(tree);split->setStretchFactor(0,1);tree->hide();
-        setCentralWidget(split);
+        rootLayout->addWidget(footer,0);
+        setCentralWidget(root);
         connect(hierarchy,&QAction::toggled,tree,&QWidget::setVisible);
         auto*timebar=new QToolBar("Timeline",this);addToolBar(Qt::BottomToolBarArea,timebar);timebar->setMovable(false);
         frameLabel=new QLabel("Static");timeline=new QSlider(Qt::Horizontal);timeline->setMinimumWidth(400);
@@ -257,12 +345,12 @@ public:
         connect(mode,&QComboBox::currentIndexChanged,this,[this](int i){view->mode=i;view->update();view->setFocus();});
         connect(timeline,&QSlider::sliderReleased,this,[this]{if(active)open(active->path,active->full,timeline->value());});
         connect(timeline,&QSlider::valueChanged,this,[this](int x){frameLabel->setText(QString::number(x));});
-        connect(&reader,&QFutureWatcher<std::shared_ptr<Scene>>::finished,this,[this,timebar]{
+        connect(&reader,&QFutureWatcher<std::shared_ptr<Scene>>::finished,this,[this,timebar,minus,plus,fit]{
             auto result=reader.result();reading=false;temp.reset();
             if(!pendingPath.isEmpty()){auto p=pendingPath;bool f=pendingFull;auto t=pendingTime;pendingPath.clear();open(p,f,t);return;}
-            if(!result->opened){hint->setText("Could not open: "+result->error);logStep(hint->text());return;}
+            if(!result->opened){showOpenError("Could not open: "+result->error);logStep(hint->text());return;}
             bool reframe=!active||active->path!=result->path||active->full!=result->full;
-            active=result;view->setScene(active,reframe);tree->clear();
+            active=result;canvas->setCurrentWidget(view);view->setScene(active,reframe);minus->setEnabled(true);plus->setEnabled(true);fit->setEnabled(true);tree->clear();
             QHash<QString,QTreeWidgetItem*> nodes;
             tree->setUpdatesEnabled(false);
             for(auto&n:active->nodes){
@@ -273,7 +361,7 @@ public:
             tree->setUpdatesEnabled(true);
             auto ext=QFileInfo(active->path).suffix().toUpper();
             payload->setVisible(ext.startsWith("USD"));payload->setText(active->full?"Unload payloads":"Load payloads");
-            titleLabel->setText(QFileInfo(active->path).fileName());setWindowTitle("3D Lite Fast — "+QFileInfo(active->path).fileName());
+            header->setFileName(QFileInfo(active->path).fileName());QTimer::singleShot(0,header,[this]{header->positionTitle();});setWindowTitle("3D Lite Fast — "+QFileInfo(active->path).fileName());
             auto lo=active->start,hi=active->end;bool anim=std::isfinite(lo)&&std::isfinite(hi)&&hi>lo&&lo>-1e8&&hi<1e8;
             timebar->setVisible(anim);if(anim){QSignalBlocker block(timeline);timeline->setRange(int(std::floor(lo)),int(std::ceil(hi)));timeline->setValue(int(active->time));frameLabel->setText(QString::number(active->time));}
             hint->setText(QString("%1  |  %2 triangles  |  %3 objects%4").arg(ext).arg(qulonglong(active->vertices.size()/3)).arg(qulonglong(active->nodes.size())).arg(active->truncated?"  |  Preview limit":""));
@@ -287,21 +375,30 @@ public:
         auto*fs=new QShortcut(QKeySequence(Qt::Key_F11),this);connect(fs,&QShortcut::activated,full,&QAction::trigger);
         auto*errors=new QTimer(this);errors->setInterval(500);connect(errors,&QTimer::timeout,this,[this]{if(!view->rendererError.isEmpty())hint->setText(view->rendererError);});errors->start();
     }
+    void showOpenError(const QString&message){
+        hint->setText(message);
+        if(!active){emptyTitle->setText("Could not open asset");emptySubtitle->setText(message);}
+    }
+    QJsonObject layoutReport()const{
+        const auto r=centralWidget()->rect();return {{"height",r.height()},{"header",header->height()},{"footer",footer->height()},{"canvas",canvas->height()},
+            {"empty",canvas->currentWidget()==emptyPage},{"icon",!windowIcon().isNull()},
+            {"ok",header->height()==42&&footer->height()==30&&canvas->height()>=r.height()-74&&canvas->currentWidget()==emptyPage&&!windowIcon().isNull()}};
+    }
     void open(QString path,bool full,double time=std::numeric_limits<double>::quiet_NaN()){
         path=QFileInfo(path).absoluteFilePath();auto ext=QFileInfo(path).suffix().toLower();
-        if(!QStringList{"usd","usda","usdc","usdz","obj","abc","glb","gltf"}.contains(ext)){hint->setText("Unsupported 3D format");return;}
+        if(!QStringList{"usd","usda","usdc","usdz","obj","abc","glb","gltf"}.contains(ext)){showOpenError("Unsupported 3D format");return;}
         if(reading){pendingPath=path;pendingFull=full;pendingTime=time;return;}
         if(worker){disconnect(worker,nullptr,this,nullptr);worker->kill();worker->deleteLater();worker=nullptr;}
         temp=std::make_unique<QTemporaryDir>();
-        if(!temp->isValid()){hint->setText("Unable to create local loader cache");return;}
+        if(!temp->isValid()){showOpenError("Unable to create local loader cache");return;}
         auto output=temp->filePath("scene.bin");
         worker=new QProcess(this);worker->setProgram(QCoreApplication::applicationFilePath());
         worker->setArguments({"--extract",path,output,full?"all":"deferred",QString::number(time,'g',17)});
-        hint->setText("Opening "+QFileInfo(path).fileName()+"…");logStep("Start isolated loader: "+path);
-        connect(worker,&QProcess::errorOccurred,this,[this](QProcess::ProcessError err){if(err==QProcess::FailedToStart&&worker){hint->setText("Loader could not start");worker->deleteLater();worker=nullptr;}});
+        hint->setText("Opening "+QFileInfo(path).fileName()+"…");if(!active){emptyTitle->setText("Opening…");emptySubtitle->setText(QFileInfo(path).fileName());}logStep("Start isolated loader: "+path);
+        connect(worker,&QProcess::errorOccurred,this,[this](QProcess::ProcessError err){if(err==QProcess::FailedToStart&&worker){showOpenError("Loader could not start");worker->deleteLater();worker=nullptr;}});
         connect(worker,qOverload<int,QProcess::ExitStatus>(&QProcess::finished),this,[this,output](int code,QProcess::ExitStatus status){
             auto *p=worker;worker=nullptr;if(p)p->deleteLater();
-            if(status!=QProcess::NormalExit||code!=0){hint->setText("Loader stopped unexpectedly; you can open another file.");logStep(hint->text());temp.reset();return;}
+            if(status!=QProcess::NormalExit||code!=0){showOpenError("Loader stopped unexpectedly; you can open another file.");logStep(hint->text());temp.reset();return;}
             reading=true;reader.setFuture(QtConcurrent::run([output]{return std::make_shared<Scene>(loadScene(output));}));
         });
         worker->start();
@@ -341,6 +438,36 @@ int main(int argc,char**argv){
     QSurfaceFormat format;format.setRenderableType(QSurfaceFormat::OpenGL);format.setVersion(3,3);
     format.setProfile(QSurfaceFormat::CoreProfile);format.setDepthBufferSize(24);format.setSamples(0);QSurfaceFormat::setDefaultFormat(format);
     QApplication app(argc,argv);app.setApplicationName("3D Lite Fast");app.setStyle("Fusion");
-    app.setStyleSheet("QMainWindow,QWidget{background:#1b1b1c;color:#e8e8e8;} QToolBar{background:#1b1b1c;border:0;padding:3px;spacing:5px;} QToolButton{background:#242425;border:0;border-radius:3px;padding:6px;} QToolButton:hover{background:#383839;} QToolButton:checked{background:#126178;} QComboBox{background:#222223;border:1px solid #393939;padding:6px 8px;} QComboBox QAbstractItemView{selection-background-color:#236a7a;} QLabel{background:transparent;} QTreeWidget{background:#19191a;border:0;} QSplitter::handle{background:#343434;}");
+    app.setWindowIcon(QIcon(":/3DLiteFast.png"));
+    QFont uiFont("Segoe UI");uiFont.setPixelSize(13);app.setFont(uiFont);
+    app.setStyleSheet(R"(
+QMainWindow,QWidget { background:#181818; color:#ededed; }
+QWidget#header { background:#1d1d1d; border-bottom:1px solid #343434; }
+QWidget#headerPanel { background:transparent; }
+QWidget#footer { background:#1d1d1d; border-top:1px solid #343434; }
+QToolBar {background:#1d1d1d;border:0;padding:3px;spacing:5px;}
+QToolButton {background:#222222;border:0;border-radius:3px;padding:2px;}
+QToolButton:hover {background:#303030;}
+QToolButton:pressed,QToolButton:checked {background:#175661;}
+QToolButton:disabled {color:#646464;}
+QComboBox {background:#202020;border:1px solid #353535;padding:4px 7px;color:#d0d0d0;border-radius:1px;}
+QComboBox:hover {border-color:#555555;}
+QComboBox::drop-down {border:0;width:17px;}
+QComboBox QAbstractItemView {background:#242424;selection-background-color:#236a7a;}
+QLabel {background:transparent;}
+QLabel#emptyTitle {font-size:20px;font-weight:500;color:#eeeeee;}
+QLabel#emptySubtitle {font-size:12px;color:#a6a6a6;}
+QLabel#footerHint {font-size:12px;color:#d0d0d0;}
+QLabel#fileTitle {font-size:12px;font-weight:500;color:#eeeeee;}
+QTreeWidget {background:#1d1d1d;border:0;}
+QHeaderView::section {background:#1d1d1d;color:#ddd;border:0;padding:5px;}
+QSplitter::handle {background:#343434;}
+)");
+    if(app.arguments().size()==3&&app.arguments().at(1)=="--ui-layout-test"){
+        MainWindow w;w.resize(1000,700);w.show();app.processEvents();app.processEvents();
+        auto report=w.layoutReport();w.grab().save(app.arguments().at(2)+".png");QFile out(app.arguments().at(2));
+        if(!out.open(QIODevice::WriteOnly))return 65;
+        out.write(QJsonDocument(report).toJson());return report.value("ok").toBool()?0:1;
+    }
     logStep("Application start");MainWindow w;w.show();if(app.arguments().size()>1)w.open(app.arguments().at(1),false);return app.exec();
 }

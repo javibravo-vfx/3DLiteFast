@@ -1,5 +1,5 @@
 # 3D Lite Fast
-> 0.2.0 preview · Windows x64 · standalone companion to Photo Lite Fast
+> 0.2.1 preview · Windows x64 · standalone companion to Photo Lite Fast
 
 A read-only, portable 3D asset viewer. Download the preview ZIP and extract
 its single `3DLiteFast` folder. Run `3DLiteFast.exe`. No installation.
@@ -29,6 +29,7 @@ scrubbing reloads the selected sample; no real-time animation guarantee.
 
 UI follows Photo Lite Fast's compact dark toolbar, prominent viewport,
 bottom metadata and Fit controls. Hierarchy is hidden by default.
+The wait screen uses a plain dark background and centered opening hint; the OpenGL context is deferred until geometry is shown. Header and footer are fixed-height. The Windows executable and window use an original cyan wire cube icon.
 Navigation choice and window geometry are stored beside the EXE in an INI.
 Ctrl+O opens, F/H fits, F11 toggles fullscreen, Esc closes.
 Maya default; 3ds Max, Blender and Houdini profiles plus RMB + WASD,

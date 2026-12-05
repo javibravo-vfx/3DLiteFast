@@ -90,7 +90,7 @@ function Validate([string]$asset,[string]$label,[bool]$full) {
     if(-not (Test-Path $report)){throw "No native report: $label"}
     $json=Get-Content $report -Raw | ConvertFrom-Json
     if(-not $json.opened){throw "Cannot open $label"}
-    Write-Host "$label — prims: $($json.prims), radius: $($json.radius)"
+    Write-Host "$label - prims: $($json.prims), radius: $($json.radius)"
     return $json
 }
 try {

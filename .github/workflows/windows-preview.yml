@@ -22,15 +22,27 @@ jobs:
           channel-priority: strict
           python-version: "3.12"
           auto-activate-base: false
+      - name: Restore SDK package cache
+        id: sdk-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: C:\Users\runneradmin\miniconda3\pkgs
+          key: litefast-win64-openusd25.11-py312-20261205-v1
       - name: Install native SDK
         shell: pwsh
         run: |
           conda install -n litefast -y -c conda-forge --override-channels openusd=25.11 qt6-main
           if ($LASTEXITCODE -ne 0) { throw "SDK install failed" }
+      - name: Save SDK package cache
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: C:\Users\runneradmin\miniconda3\pkgs
+          key: litefast-win64-openusd25.11-py312-20261205-v1
       - name: Compile, bundle and exercise native USD loader
         shell: pwsh
         run: |
-          conda run -n litefast --no-capture-output powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-ci.ps1
+          conda run -n litefast --no-capture-output pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-ci.ps1
           if ($LASTEXITCODE -ne 0) { throw "Windows build or smoke tests failed" }
       - name: Upload development preview
         uses: actions/upload-artifact@v4

@@ -54,6 +54,7 @@
 #include <QResizeEvent>
 #include <QFont>
 #include <QFontMetrics>
+#include <QFontDatabase>
 #include <QSizePolicy>
 #include <QPixmap>
 #include <QIcon>
@@ -309,7 +310,7 @@ public:
         auto*mode=new QComboBox;mode->addItems({"Shaded","Clay","Wireframe"});mode->setToolTip("Display mode");mode->setFixedSize(103,30);left->addWidget(mode);
         auto*frame=new QAction(lineIcon("fit"),"Fit",this);connect(frame,&QAction::triggered,this,[this]{if(active)view->frame(active->center,active->radius);});frame->setToolTip("Frame scene (F)");actionButton(left,frame);
         payload=new QAction("Load payloads",this);connect(payload,&QAction::triggered,this,[this]{if(active)open(active->path,!active->full);});
-        auto*loadPayload=new QToolButton;loadPayload->setDefaultAction(payload);loadPayload->setToolButtonStyle(Qt::ToolButtonTextOnly);loadPayload->setFixedHeight(30);left->addWidget(loadPayload);payload->setVisible(false);
+        auto*loadPayload=new QToolButton;loadPayload->setDefaultAction(payload);loadPayload->setToolButtonStyle(Qt::ToolButtonTextOnly);loadPayload->setFixedHeight(30);left->addWidget(loadPayload);loadPayload->setObjectName("payloadButton");payload->setVisible(false);loadPayload->hide();
         auto*hierarchy=new QAction(lineIcon("hierarchy"),"Hierarchy",this);hierarchy->setCheckable(true);hierarchy->setToolTip("Show scene hierarchy");actionButton(right,hierarchy);
         auto*full=new QAction(lineIcon("fullscreen"),"Fullscreen",this);connect(full,&QAction::triggered,this,[this]{isFullScreen()?showNormal():showFullScreen();});full->setToolTip("Fullscreen (F11)");actionButton(right,full);
         auto*split=new QSplitter;view=new Viewport;tree=new QTreeWidget;
@@ -345,7 +346,7 @@ public:
         connect(mode,&QComboBox::currentIndexChanged,this,[this](int i){view->mode=i;view->update();view->setFocus();});
         connect(timeline,&QSlider::sliderReleased,this,[this]{if(active)open(active->path,active->full,timeline->value());});
         connect(timeline,&QSlider::valueChanged,this,[this](int x){frameLabel->setText(QString::number(x));});
-        connect(&reader,&QFutureWatcher<std::shared_ptr<Scene>>::finished,this,[this,timebar,minus,plus,fit]{
+        connect(&reader,&QFutureWatcher<std::shared_ptr<Scene>>::finished,this,[this,timebar,minus,plus,fit,loadPayload]{
             auto result=reader.result();reading=false;temp.reset();
             if(!pendingPath.isEmpty()){auto p=pendingPath;bool f=pendingFull;auto t=pendingTime;pendingPath.clear();open(p,f,t);return;}
             if(!result->opened){showOpenError("Could not open: "+result->error);logStep(hint->text());return;}
@@ -360,7 +361,7 @@ public:
             }
             tree->setUpdatesEnabled(true);
             auto ext=QFileInfo(active->path).suffix().toUpper();
-            payload->setVisible(ext.startsWith("USD"));payload->setText(active->full?"Unload payloads":"Load payloads");
+            payload->setVisible(ext.startsWith("USD"));loadPayload->setVisible(ext.startsWith("USD"));payload->setText(active->full?"Unload payloads":"Load payloads");
             header->setFileName(QFileInfo(active->path).fileName());QTimer::singleShot(0,header,[this]{header->positionTitle();});setWindowTitle("3D Lite Fast — "+QFileInfo(active->path).fileName());
             auto lo=active->start,hi=active->end;bool anim=std::isfinite(lo)&&std::isfinite(hi)&&hi>lo&&lo>-1e8&&hi<1e8;
             timebar->setVisible(anim);if(anim){QSignalBlocker block(timeline);timeline->setRange(int(std::floor(lo)),int(std::ceil(hi)));timeline->setValue(int(active->time));frameLabel->setText(QString::number(active->time));}
@@ -380,9 +381,9 @@ public:
         if(!active){emptyTitle->setText("Could not open asset");emptySubtitle->setText(message);}
     }
     QJsonObject layoutReport()const{
-        const auto r=centralWidget()->rect();return {{"height",r.height()},{"header",header->height()},{"footer",footer->height()},{"canvas",canvas->height()},
-            {"empty",canvas->currentWidget()==emptyPage},{"icon",!windowIcon().isNull()},
-            {"ok",header->height()==42&&footer->height()==30&&canvas->height()>=r.height()-74&&canvas->currentWidget()==emptyPage&&!windowIcon().isNull()}};
+        const auto r=centralWidget()->rect();const auto*pb=findChild<QToolButton*>("payloadButton");const bool payloadHidden=pb&&pb->isHidden();return {{"height",r.height()},{"header",header->height()},{"footer",footer->height()},{"canvas",canvas->height()},
+            {"empty",canvas->currentWidget()==emptyPage},{"icon",!windowIcon().isNull()},{"payloadHidden",payloadHidden},
+            {"ok",header->height()==42&&footer->height()==30&&canvas->height()>=r.height()-74&&canvas->currentWidget()==emptyPage&&!windowIcon().isNull()&&payloadHidden}};
     }
     void open(QString path,bool full,double time=std::numeric_limits<double>::quiet_NaN()){
         path=QFileInfo(path).absoluteFilePath();auto ext=QFileInfo(path).suffix().toLower();
@@ -439,6 +440,10 @@ int main(int argc,char**argv){
     format.setProfile(QSurfaceFormat::CoreProfile);format.setDepthBufferSize(24);format.setSamples(0);QSurfaceFormat::setDefaultFormat(format);
     QApplication app(argc,argv);app.setApplicationName("3D Lite Fast");app.setStyle("Fusion");
     app.setWindowIcon(QIcon(":/3DLiteFast.png"));
+    if(app.arguments().size()==3&&app.arguments().at(1)=="--ui-layout-test"){
+        const auto root=qEnvironmentVariable("WINDIR");
+        if(!root.isEmpty())QFontDatabase::addApplicationFont(root+"/Fonts/segoeui.ttf");
+    }
     QFont uiFont("Segoe UI");uiFont.setPixelSize(13);app.setFont(uiFont);
     app.setStyleSheet(R"(
 QMainWindow,QWidget { background:#181818; color:#ededed; }
@@ -453,6 +458,7 @@ QToolButton:disabled {color:#646464;}
 QComboBox {background:#202020;border:1px solid #353535;padding:4px 7px;color:#d0d0d0;border-radius:1px;}
 QComboBox:hover {border-color:#555555;}
 QComboBox::drop-down {border:0;width:17px;}
+QComboBox::down-arrow {image:url(:/chevron.png);width:10px;height:7px;}
 QComboBox QAbstractItemView {background:#242424;selection-background-color:#236a7a;}
 QLabel {background:transparent;}
 QLabel#emptyTitle {font-size:20px;font-weight:500;color:#eeeeee;}

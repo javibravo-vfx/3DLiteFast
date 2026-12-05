@@ -25,7 +25,7 @@ $exe = Join-Path $dist "3DLiteFast.exe"
 # Stage only runtime files; do not copy CMake, headers, .lib or debug symbols.
 $runtime = Join-Path $dist "usd-runtime"
 New-Item -ItemType Directory -Force $runtime | Out-Null
-foreach ($folder in @("lib/usd","plugin","share/usd")) {
+foreach ($folder in @("lib/usd","bin/usd","plugin","share/usd")) {
     $p = Join-Path $sdk $folder
     if(Test-Path $p){
         $target = Join-Path $runtime $folder
@@ -51,6 +51,10 @@ foreach ($folder in @("bin","lib","plugin")) {
 }
 # Qt platform plugin layout can be under Library/plugins or Library/lib/qt6/plugins.
 $qtPlugins = @("$sdk/plugins","$sdk/lib/qt6/plugins","$sdk/lib/qt/plugins") | Where-Object { Test-Path "$_/platforms/qwindows.dll" } | Select-Object -First 1
+if(-not $qtPlugins){
+    $qwindows=Get-ChildItem $sdk -Recurse -Filter qwindows.dll | Select-Object -First 1
+    if($qwindows){$qtPlugins=Split-Path -Parent $qwindows.DirectoryName}
+}
 if(-not $qtPlugins){ throw "Qt Windows platform plugin not found" }
 foreach($folder in @("platforms","styles","imageformats","iconengines")){
     if(Test-Path "$qtPlugins/$folder"){Copy-Item "$qtPlugins/$folder" $dist -Recurse}

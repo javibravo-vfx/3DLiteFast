@@ -321,7 +321,7 @@ protected:
 };
 static void registerBundledPlugins(){
     const auto runtime=QCoreApplication::applicationDirPath()+"/usd-runtime";
-    for(const auto&sub:QStringList{"lib/usd","plugin/usd","lib","plugin"}){
+    for(const auto&sub:QStringList{"lib/usd","bin/usd","plugin/usd","lib","plugin"}){
         auto dir=runtime+"/"+sub;
         if(QDir(dir).exists())PlugRegistry::GetInstance().RegisterPlugins(QDir::fromNativeSeparators(dir).toUtf8().toStdString()+"/");
     }

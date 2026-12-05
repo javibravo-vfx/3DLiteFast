@@ -1,7 +1,7 @@
 name: Windows native preview
 on:
   push:
-    branches: [main]
+    branches: [main, preview-0.2]
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,19 +27,19 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: C:\Users\runneradmin\miniconda3\pkgs
-          key: litefast-win64-openusd25.11-py312-20261205-v1
+          key: litefast-win64-openusd25.11-py312-20261205-v2
       - name: Install native SDK
         shell: pwsh
         run: |
-          conda install -n litefast -y -c conda-forge --override-channels openusd=25.11 qt6-main
+          conda install -n litefast -y -c conda-forge --override-channels openusd=25.11 qt6-main assimp=6.0.5 imath
           if ($LASTEXITCODE -ne 0) { throw "SDK install failed" }
       - name: Save SDK package cache
         if: steps.sdk-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: C:\Users\runneradmin\miniconda3\pkgs
-          key: litefast-win64-openusd25.11-py312-20261205-v1
-      - name: Compile, bundle and exercise native USD loader
+          key: litefast-win64-openusd25.11-py312-20261205-v2
+      - name: Compile, bundle and exercise native 3D loader
         shell: pwsh
         run: |
           conda run -n litefast --no-capture-output pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-ci.ps1
@@ -47,7 +47,7 @@ jobs:
       - name: Upload development preview
         uses: actions/upload-artifact@v4
         with:
-          name: 3D-Lite-Fast-0.1.0-dev-Windows-x64
+          name: 3D-Lite-Fast-0.2.0-preview-Windows-x64
           path: dist/
           if-no-files-found: error
           retention-days: 14

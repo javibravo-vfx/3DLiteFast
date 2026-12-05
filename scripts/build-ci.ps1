@@ -12,7 +12,19 @@ $env:Path = "$sdk/bin;$prefix;$env:Path"
 conda list
 Get-ChildItem $sdk -Recurse -Filter pxrConfig.cmake | Select-Object -ExpandProperty FullName
 Get-ChildItem $sdk -Recurse -Filter '*usdImagingGL*' | Select-Object -ExpandProperty FullName
-cmake -S $root -B $build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$sdk;$prefix" "-DPython3_ROOT_DIR=$prefix" "-DPython_ROOT_DIR=$prefix" -DBUILD_TESTING=ON
+# Build the native Alembic library (Ogawa and HDF5-independent preview).
+$abcSrc=Join-Path $env:RUNNER_TEMP "alembic-src"
+$abcBuild=Join-Path $env:RUNNER_TEMP "alembic-build"
+$abcInstall=Join-Path $env:RUNNER_TEMP "alembic-install"
+git clone --depth 1 --branch 1.8.12 https://github.com/alembic/alembic.git $abcSrc
+Check "Alembic source checkout failed"
+cmake -S $abcSrc -B $abcBuild -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$sdk" "-DCMAKE_INSTALL_PREFIX=$abcInstall" -DUSE_HDF5=OFF -DUSE_TESTS=OFF -DUSE_BINARIES=OFF -DUSE_PYALEMBIC=OFF -DALEMBIC_SHARED_LIBS=OFF
+Check "Alembic configure failed"
+cmake --build $abcBuild --config Release --parallel 4
+Check "Alembic build failed"
+cmake --install $abcBuild --config Release
+Check "Alembic install failed"
+cmake -S $root -B $build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$abcInstall;$sdk;$prefix" "-DPython3_ROOT_DIR=$prefix" "-DPython_ROOT_DIR=$prefix" -DBUILD_TESTING=ON
 Check "CMake configure failed"
 cmake --build $build --config Release --parallel 4
 Check "Build failed"
@@ -65,6 +77,7 @@ Copy-Item "$root/examples" $dist -Recurse
 $notices=Join-Path $dist "third-party"
 New-Item -ItemType Directory -Force $notices | Out-Null
 conda list --explicit | Set-Content "$notices/conda-explicit.txt"
+Copy-Item "$abcSrc/LICENSE.txt" "$notices/Alembic-LICENSE.txt"
 foreach($meta in Get-ChildItem "$prefix/conda-meta" -Filter "*.json"){
     $pkg=Get-Content $meta.FullName -Raw | ConvertFrom-Json
     if($pkg.link.source -and (Test-Path "$($pkg.link.source)/info/licenses")){
@@ -76,6 +89,8 @@ foreach($meta in Get-ChildItem "$prefix/conda-meta" -Filter "*.json"){
 $fixtures=Join-Path $env:RUNNER_TEMP "litefast-fixtures"
 python "$root/scripts/generate-smoke-fixtures.py" "$root/examples/studio.usda" $fixtures
 Check "Fixture generation failed"
+& "$build/Release/abc_fixture.exe" "$fixtures/triangle.abc"
+Check "Alembic fixture generation failed"
 $oldPath=$env:Path
 $oldPlugin=$env:PXR_PLUGINPATH_NAME
 $oldQt=$env:QT_PLUGIN_PATH
@@ -101,7 +116,11 @@ try {
     foreach($extension in @("usda","usd","usdc","usdz")){
         $asset=if($extension -eq "usda"){"$root/examples/studio.usda"}else{"$fixtures/studio.$extension"}
         $result=Validate $asset $extension $false
-        if($result.prims -ne 4 -or $result.radius -le 0){throw "Unexpected composition: $extension"}
+        if($result.prims -ne 4 -or $result.radius -le 0 -or $result.triangles -le 0){throw "Unexpected composition: $extension"}
+    }
+    foreach($extension in @("obj","glb","abc")){
+        $result=Validate "$fixtures/triangle.$extension" $extension $false
+        if($result.triangles -ne 1){throw "Unexpected geometry: $extension"}
     }
     $deferred=Validate "$root/examples/payload.usda" "payload-deferred" $false
     $loaded=Validate "$root/examples/payload.usda" "payload-loaded" $true
@@ -109,4 +128,4 @@ try {
 } finally {
     $env:Path=$oldPath;$env:PXR_PLUGINPATH_NAME=$oldPlugin;$env:QT_PLUGIN_PATH=$oldQt;$env:PYTHONPATH=$oldPython
 }
-Write-Host "Native USD smoke tests passed with isolated PATH."
+Write-Host "Native 3D smoke tests passed with isolated PATH."

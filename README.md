@@ -1,107 +1,55 @@
 # 3D Lite Fast
-> v0.1.0-dev · USD-first native viewer · Windows x64 target
+> 0.2.0 preview · Windows x64 · standalone companion to Photo Lite Fast
 
-Independent companion to Photo Lite Fast and VFX Explorer. Read-only, no
-installation of the viewer, file association or registry changes. The only
-preference file is the optional navigation INI beside the executable.
+A read-only, portable 3D asset viewer. Download the preview ZIP and extract
+its single `3DLiteFast` folder. Run `3DLiteFast.exe`. No installation.
 
-## Status
-Initial source prototype, not a released binary. The pure C++ camera and input
-policy are tested. The complete Qt/OpenUSD graphics build, plugin loading,
-visual fidelity and portable runtime must be validated on a Windows GPU runner.
-No claims about first-frame time, RAM, textures or compatibility until measured.
+## Preview 0.2
+This experimental branch replaces the synchronous Hydra first-render path
+with a small OpenGL 3.3 geometry renderer. File reading, composition, mesh
+extraction and import run in an isolated child process; opening a new file
+or closing the window can terminate a stuck file loader. Geometry is transferred
+via a temporary local file and decoded off the GUI thread. GPU upload is chunked.
+The previous scene stays visible while opening. Diagnostic steps are recorded
+in `3DLiteFast.log` beside the EXE.
 
-## Initial implementation
-- OpenUSD stage composition for USD, USDA, USDC and USDZ, using Hydra Storm.
-- Open via command line, file chooser or drag and drop; one background stage
-  opening job at a time. Quick opens start with payloads deferred, not flattened.
-  Explicit Load payloads reopens the stage with all payloads loaded.
-- Composition, references and instancing delegated to OpenUSD. Render/Proxy
-  purpose toggle, tree (up to 10,000 prims), selection highlight, double-click
-  on a prim to frame, frame-all button, basic timecode scrubber.
-- Materials (USD scene material), Clay (scene materials off), Wireframe.
-  Default headlight; optional scene lights. Full MaterialX, texture/color
-  fidelity, shadow quality and external renderer support still need validation.
-- Re-render on input or Hydra convergence, rather than a continuous idle loop.
-- ESC closes via normal window close; Ctrl+O opens a file; F frames selection
-  or scene. Native file dialog Escape still cancels.
-- Slow storage open is off the GUI thread; Hydra may still do texture I/O on
-  the rendering path. If an open is ongoing, close waits for it to finish;
-  cancellation and bounded NAS worker termination are future work.
+| Format | Preview support |
+|---|---|
+| USD, USDA, USDC, USDZ | OpenUSD composition, mesh and basic analytic shapes, transforms, display color, deferred payloads; time sample scrub |
+| OBJ | Assimp triangulated mesh, transforms and material base/diffuse color |
+| GLB / glTF | Assimp static geometry and base colors |
+| ABC | Alembic Ogawa polygon meshes and transforms at the first sample |
 
-## Navigation
-Choose a profile from the toolbar dropdown; Maya is the default. The choice
-is saved next to the app, not in Windows registry. These are familiar camera
-bindings, not complete emulations of each DCC.
+Fast shaded, clay and wireframe modes. This is a geometry preview, not a full
+PBR/texture, MaterialX, Hydra, or animation renderer. USD n-gons use fan
+triangulation; subdivision, point instancers, skinned animation and curves are
+not implemented. ABC HDF5 archives and SubD are not supported. Preview has a
+2 million triangle cap and displays an explicit limit warning. USD per-frame
+scrubbing reloads the selected sample; no real-time animation guarantee.
 
-| Profile | Orbit | Pan | Dolly |
-|---|---|---|---|
-| Maya | Alt + LMB | Alt + MMB | Alt + RMB |
-| 3ds Max | Alt + MMB | MMB | Wheel |
-| Blender | MMB | Shift + MMB | Ctrl + MMB |
-| Houdini | Space/Alt + LMB | Space/Alt + MMB | Space/Alt + RMB |
+UI follows Photo Lite Fast's compact dark toolbar, prominent viewport,
+bottom metadata and Fit controls. Hierarchy is hidden by default.
+Navigation choice and window geometry are stored beside the EXE in an INI.
+Ctrl+O opens, F/H fits, F11 toggles fullscreen, Esc closes.
+Maya default; 3ds Max, Blender and Houdini profiles plus RMB + WASD,
+Q down / E up and Shift acceleration.
 
-Wheel zoom is available in all profiles. In every profile, hold **RMB without
-modifiers** to enter game-style fly mode, move mouse to look around, and use
-W/A/S/D to move relative to the camera. Q/E move down/up, Shift accelerates.
-Release RMB to return; focus loss clears keys and mouse capture.
-Modifiers for the selected DCC profile take precedence over free-look.
+## Dependencies and build
+C++17, Qt6, OpenUSD 25.11, Assimp, Alembic 1.8.12 (Ogawa), Imath.
+The Windows preview workflow installs the SDK with conda-forge, builds Alembic
+from the pinned source tag and compiles the viewer natively. It generates
+independent sample OBJ/GLB/ABC and USD variants, verifies the native loader
+with a restricted PATH and publishes the portable preview artifact.
+The rendering path requires a real GPU with an OpenGL 3.3 driver; headless
+loader tests do not prove GPU rendering or visual fidelity.
 
-## Windows development build
-Target Visual Studio 2022 x64, CMake 3.24+, Qt 6.8+ MSVC x64 and an OpenUSD
-25.11 C++ installation with imaging (Storm/OpenGL, plugin resources) enabled.
-The OpenUSD/Qt dependencies need compatible MSVC runtime builds.
-OpenGL 4.5-capable GPU driver required. This is intentionally a separate
-executable from Photo Lite Fast; no Photo Lite Fast code or dependencies changed.
-
-Install Qt's MSVC x64 SDK, and build OpenUSD following its official build
-instructions (imaging enabled; usdview/Python not required for this C++ app).
-Then run from an x64 Visual Studio Developer PowerShell:
-```powershell
-./scripts/build-windows.ps1 -UsdRoot C:/sdk/usd -QtRoot C:/Qt/6.8.3/msvc2022_64
-./build-win64/Release/3DLiteFast.exe ./examples/studio.usda
-```
-Add `-Package` to stage an experimental portable directory in dist;
-dependency bundling and notices must be validated before shipping. For a
-developer build, ensure the USD runtime DLLs and Qt DLLs are on PATH.
-
-Official dependency documentation:
-- https://openusd.org/release/intro.html
-- https://github.com/PixarAnimationStudios/OpenUSD
-- https://doc.qt.io/qt-6/qopenglwidget.html
-
-## Tests
+## Developer test
 ```sh
 g++ -std=c++17 -Wall -Wextra -pedantic tests/navigation_test.cpp -o navigation_test
 ./navigation_test
-# or: cmake -S . -B build -DLITE_CORE_ONLY=ON ; cmake --build build ; ctest --test-dir build
 ```
 
-Manual Windows acceptance: open studio.usda, inspect all three draw modes,
-test all profiles and RMB+WASD, open payload.usda before/after Load payloads,
-drag/drop a referenced USD asset, test USDC and USDZ, test 4K monitor and
-an unavailable NAS, verify frame/resize, no idle redraw, close/reopen and
-portable preference. Benchmark open time (first frame, not merely UI paint),
-RSS and GPU memory against usdview on real multi-layer scenes. Ensure stale
-jobs cannot replace newer requests.
-
-## Roadmap
-1. Windows graphics compile and GPU smoke tests on real USD assets; add real
-   USDZ/USDC/texture/variant/payload fixtures, error reporting, license audit.
-2. Variant selector, per-payload loading, material/texture inspection, HDRI
-   lighting and ACES/OCIO, camera views, LOD/limits, NAS cancellation.
-3. OBJ, GLB/glTF and Alembic/FBX via independent tested importers or USD
-   file-format plugins; no claimed support until validated.
-4. Installer-free release with self-update and standalone process integration
-   with VFX Explorer. Maintain independent repo, exe and settings.
-
-Not a modeling tool; original USD files are never written by the viewer.
-
-### Automated Windows development preview
-
-The Windows workflow uses the conda-forge OpenUSD 25.11 C++ SDK and a compatible
-Qt6 build to avoid recompiling the entire SDK for every iteration. It builds,
-runs camera tests, generates USD fixtures, and exercises the native loader
-with an isolated PATH before creating an experimental ZIP artifact. The initial
-bundle is deliberately not size-optimized. Its graphics still need GPU testing;
-it is not a stable release or a certification of PBR/MaterialX rendering.
+Manual acceptance: open `examples/studio.usda`, verify geometry and all three
+shading modes, all profiles, RMB+WASD, payload toggle, ESC during a stuck NAS
+open, rapid file switches, fullscreen, resize and viewport responsiveness.
+Benchmark first visible geometry and peak RAM/VRAM using real production files.

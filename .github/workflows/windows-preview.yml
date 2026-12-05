@@ -1,0 +1,47 @@
+name: Windows native preview
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-preview-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniforge-version: latest
+          activate-environment: litefast
+          channels: conda-forge
+          channel-priority: strict
+          python-version: "3.12"
+          auto-activate-base: false
+      - name: Install native SDK
+        shell: pwsh
+        run: |
+          conda install -n litefast -y -c conda-forge --override-channels openusd=25.11 qt6-main
+          if ($LASTEXITCODE -ne 0) { throw "SDK install failed" }
+      - name: Compile, bundle and exercise native USD loader
+        shell: pwsh
+        run: |
+          conda run -n litefast --no-capture-output powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-ci.ps1
+          if ($LASTEXITCODE -ne 0) { throw "Windows build or smoke tests failed" }
+      - name: Upload development preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: 3D-Lite-Fast-0.1.0-dev-Windows-x64
+          path: dist/3DLiteFast
+          retention-days: 14
+      - name: Upload smoke reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-usd-smoke-reports
+          path: smoke-reports/
+          if-no-files-found: ignore

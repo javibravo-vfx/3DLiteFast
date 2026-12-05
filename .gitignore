@@ -1,0 +1,6 @@
+/build*/
+/dist/
+*.ini
+*.user
+*.log
+.vs/

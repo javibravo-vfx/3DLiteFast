@@ -10,6 +10,8 @@ assert stage and stage.GetPrimAtPath("/Studio/Sphere")
 for ext in ("usd", "usdc"):
     target = dest / ("studio." + ext)
     assert stage.GetRootLayer().Export(str(target))
-    assert Usd.Stage.Open(str(target)).GetPrimAtPath("/Studio/Sphere")
+    opened = Usd.Stage.Open(str(target))
+    assert opened and opened.GetPrimAtPath("/Studio/Sphere"), str(target)
 assert UsdUtils.CreateNewUsdzPackage(Sdf.AssetPath(str(source)), str(dest/"studio.usdz"))
-assert Usd.Stage.Open(str(dest/"studio.usdz")).GetPrimAtPath("/Studio/Sphere")
+opened = Usd.Stage.Open(str(dest/"studio.usdz"))
+assert opened and opened.GetPrimAtPath("/Studio/Sphere"), "studio.usdz"

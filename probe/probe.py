@@ -1,35 +1,29 @@
-import json,urllib.request,io,sys,glob,os,concurrent.futures as cf
-import numpy as np
-from PIL import Image
+import json,urllib.request,concurrent.futures as cf,numpy as np,cv2,os,tempfile
 UA={'User-Agent':'3DLiteFast-probe'}
-def get(u):
-  return urllib.request.urlopen(urllib.request.Request(u,headers=UA),timeout=60).read()
+def get(u): return urllib.request.urlopen(urllib.request.Request(u,headers=UA),timeout=120).read()
+def feat(a):
+  a=cv2.resize(a,(64,32),interpolation=cv2.INTER_AREA)
+  l=np.log(np.maximum(a@np.array([.0722,.7152,.2126],np.float32),1e-4)); l-=l.mean(); return l/np.linalg.norm(l)
+refs=dict(np.load('refs.npz'))
 assets=json.loads(get('https://api.polyhaven.com/assets?t=hdris'))
-print('assets',len(assets))
-def feat(im):
-  a=np.asarray(im.convert('L').resize((64,32)),dtype=np.float32); a-=a.mean(); return a/ (np.linalg.norm(a)+1e-6)
-refs={os.path.basename(f)[4:-4]:feat(Image.open(f)) for f in glob.glob('ref_*.png')}
-def thumb(s):
+def one(s):
   try:
-    return s,feat(Image.open(io.BytesIO(get(f'https://cdn.polyhaven.com/asset_img/thumbs/{s}.png?width=256&height=128'))))
-  except Exception as e: return s,None
-th={}
-with cf.ThreadPoolExecutor(24) as ex:
-  for s,f in ex.map(thumb,list(assets)): 
-    if f is not None: th[s]=f
-print('thumbs',len(th))
-out={}
+    fl=json.loads(get(f'https://api.polyhaven.com/files/{s}'))
+    u=fl['hdri']['1k']['hdr']['url']; b=get(u)
+    p=tempfile.mktemp(suffix='.hdr'); open(p,'wb').write(b); a=cv2.imread(p,cv2.IMREAD_UNCHANGED); os.remove(p)
+    h4=fl['hdri'].get('4k',{}).get('hdr',{})
+    return s,feat(a.astype(np.float32)),h4
+  except Exception as e: return s,None,None
+F={};H={}
+with cf.ThreadPoolExecutor(32) as ex:
+  for s,f,h in ex.map(one,list(assets)):
+    if f is not None: F[s]=f;H[s]=h
+print('got',len(F),'of',len(assets))
 for n,r in sorted(refs.items()):
   sc=[]
-  for s,f in th.items():
-    # also allow horizontal rotation
-    best=max(float((r*np.roll(f,k,axis=1)).sum()) for k in range(0,64,2))
+  for s,f in F.items():
+    best=max(float((r*np.roll(f,k,axis=1)).sum()) for k in range(64))
     sc.append((best,s))
-  sc.sort(reverse=True); out[n]=sc[:5]; print(n,[(s,round(v,3)) for v,s in sc[:5]])
-res={}
-for n,top in out.items():
-  s=top[0][1]
-  fl=json.loads(get(f'https://api.polyhaven.com/files/{s}'))
-  h=fl['hdri']['4k']['hdr']; res[n]={'slug':s,'score':top[0][0],'url':h['url'],'size':h['size'],'md5':h.get('md5')}
-  Image.open(io.BytesIO(get(f'https://cdn.polyhaven.com/asset_img/thumbs/{s}.png?width=256&height=128'))).save(f'match_{n}.png')
-json.dump({'res':res,'top':out},open('result.json','w'),indent=1)
+  sc.sort(reverse=True)
+  s=sc[0][1]
+  print('RES',n,json.dumps({'top':[(x,round(v,3)) for v,x in sc[:4]],'url':H[s].get('url'),'size':H[s].get('size'),'md5':H[s].get('md5')}))

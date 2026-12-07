@@ -5,6 +5,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: pip install numpy pillow && cd probe && python probe.py
+      - run: pip install numpy opencv-python-headless && cd probe && python probe.py
       - uses: actions/upload-artifact@v4
         with: { name: probe, path: probe/ }

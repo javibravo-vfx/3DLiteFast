@@ -9,7 +9,7 @@
 
 | Platform | Direct download |
 | :--- | :--- |
-| Windows 10 / 11 (64-bit) | **[Download 3D Lite Fast — Portable ZIP](https://github.com/javibravo-vfx/3DLiteFast/releases/download/v0.5.4/3DLiteFast-v0.5.4-win64.zip)** |
+| Windows 10 / 11 (64-bit) | **[Download 3D Lite Fast — Portable ZIP](https://github.com/javibravo-vfx/3DLiteFast/releases/download/v0.5.5/3DLiteFast-v0.5.5-win64.zip)** |
 
 Extract the ZIP and run `3DLiteFast.exe`. No installation required if WebView2 is available.
 

@@ -20,14 +20,9 @@
 <body>
 <header class="appbar">
   <button id="open" class="ib" title="Open a model (Ctrl+O)"><svg viewBox="-12 -12 24 24"><path d="M-9 7V-7h7l2 3h9V7z"/><path d="M-9-1H9"/></svg></button>
-  <label class="dd" title="Shading (1–5)"><span>Shading:</span><select id="shade">
-    <option value="lit">Lit</option><option value="flat">Flat (unlit)</option><option value="clay">Clay</option><option value="wire">Wire</option><option value="uv">UV checker</option></select></label>
-  <label class="dd" title="Engine: Raster is fast; Path trace has light that really bounces and real shadows"><span>Engine:</span><select id="engine"><option value="raster">Raster</option><option value="pt">Path trace</option></select></label>
-  <label class="dd" title="Environment light"><span>HDRI:</span><select id="hdri-q"></select></label>
-  <button id="gpux" class="ib" title="Clear GPU cache (the scene of the path tracer)" disabled><svg viewBox="-12 -12 24 24"><rect x="-6" y="-6" width="12" height="12" rx="1.5"/><path d="M-3-9v3M3-9v3M-3 6v3M3 6v3M-9-3h3M-9 3h3M6-3h3M6 3h3"/><path d="M-2.5-2.5l5 5M2.5-2.5l-5 5"/></svg></button>
   <span class="grow"></span>
-  <label class="dd" title="Display: how the render goes to the screen (Raster works in ACEScg, Path trace in linear Rec.709)"><span>Display:</span><select id="viewxf"></select></label>
-  <label class="dd ev" title="Exposure in stops, before the Display: drag sideways"><span>Exposure:</span><input id="ev-top" class="mini" type="number" step="0.1" min="-10" max="10" data-unit="EV"></label>
+  <span id="fname" class="fname"></span>
+  <span class="grow"></span>
   <button id="still-top" class="ib" title="Still: save this view as a PNG (with the quality of the engine)" disabled><svg viewBox="-12 -12 24 24"><path d="M-9-5h4l2-3h6l2 3h4V7H-9z"/><circle cx="0" cy="1" r="3.5"/></svg></button>
   <button id="panel-toggle" class="ib" title="Panel (P)"><svg viewBox="-12 -12 24 24"><rect x="-9" y="-8" width="18" height="16" rx="1.5"/><path d="M3-8V8"/></svg></button>
   <div class="menuw">
@@ -70,16 +65,33 @@
       <div class="vrow">
         <button class="vpchip tt" id="turntable" aria-pressed="false" title="Turntable (T): 16:9 frame, turntable camera, references, burn-in, Still PNG and Playblast, like the Lookdev of 3D Camera Pin"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="16" rx="9" ry="3"/><path d="M12 13V4M9 7l3-3 3 3"/></svg>Turntable</button>
         <span class="vsep"></span>
+        <div class="seg" id="shade" role="group" aria-label="Shading">
+          <button data-mode="lit" title="Lit: the materials of the file, lit by the environment and the lights (1)">Lit</button>
+          <button data-mode="flat" title="Flat (unlit): the texture or the vertex colors as they are, like 3D Camera Pin; for scans (2)">Flat</button>
+          <button data-mode="clay" title="Clay: a grey material on the whole model (3)">Clay</button>
+          <button data-mode="wire" title="Wireframe (4)">Wire</button>
+          <button data-mode="uv" title="UV checker: a lettered grid to read the UV layout (5)">UV</button>
+        </div>
+        <span class="vsep"></span>
+        <select class="vsel" id="hdri-q" title="Environment light (Environment, in the panel, has the sky and your own HDRI)"></select>
+        <span class="vsep"></span>
+        <div class="seg" role="group" aria-label="Engine"><button id="e-raster" title="Raster: fast; the shadow under the model is a contact shadow">Raster</button><button id="e-pt" title="Path trace: light that really bounces and real shadows; it fills in while the view is still">Path trace</button></div>
+        <button id="gpux" class="tool sm" title="Clear GPU cache (the scene of the path tracer)" disabled><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/><path d="M9.5 9.5l5 5M14.5 9.5l-5 5"/></svg></button>
+        <span class="vsep"></span>
+        <select class="vsel" id="viewxf" title="Viewer: how the render goes to the screen (Raster works in ACEScg, Path trace in linear Rec.709)"></select>
+      </div>
+      <div class="vrow">
         <button class="vpchip" id="c-show" aria-pressed="false" title="Show the HDRI / sky behind the model (it lights it anyway)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c3 3 3 13 0 16M12 4c-3 3-3 13 0 16"/></svg>HDRI</button>
         <button class="vpchip" id="c-grid" aria-pressed="true" title="Grid (G)"><svg viewBox="0 0 24 24"><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg>Grid</button>
         <button class="vpchip" id="c-shadow" aria-pressed="true" title="Shadow catcher: contact shadow (Raster), grey floor with real shadows (Path trace)"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="18" rx="8" ry="2.5"/><circle cx="12" cy="9" r="4.5"/></svg>Shadow</button>
         <button class="vpchip" id="c-ground" aria-pressed="true" title="On the ground, centred (off: where it is in the file)"><svg viewBox="0 0 24 24"><path d="M3 20h18"/><rect x="8" y="8" width="8" height="10" rx="1"/></svg>Ground</button>
         <button class="vpchip" id="c-hq" aria-pressed="true" title="Max quality (Raster): while the view is still, renders averaged with the camera moved less than a pixel"><svg viewBox="0 0 24 24"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/></svg>Max quality</button>
         <button class="vpchip" id="c-dn" aria-pressed="true" title="Denoise (Path trace)"><svg viewBox="0 0 24 24"><path d="M4 12c3-6 5 6 8 0s5 6 8 0"/></svg>Denoise</button>
-        <span class="vsep tt-only"></span>
         <button class="vpchip tt-only" id="c-refs" aria-pressed="true" title="References: chrome ball, 18% grey ball and ColorChecker"><svg viewBox="0 0 24 24"><circle cx="8" cy="12" r="4"/><circle cx="17" cy="12" r="3"/></svg>Refs</button>
         <button class="vpchip tt-only" id="c-burn" aria-pressed="true" title="Preview the burn-in of the playblast on the view"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M3 8.5h18M3 15.5h18"/></svg>Burn-in</button>
         <button class="vpchip tt-only" id="c-logo" aria-pressed="true" title="Logo on the burn-in, the stills and the playblast"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.6v8.8L12 21l-8-4.6V7.6z"/><path d="M4 7.6 12 12l8-4.4M12 12v9"/></svg>Logo</button>
+        <span class="vsep"></span>
+        <label class="vpchip evc" title="Exposure, in stops (EV), before the Viewer: both engines. Double-click the slider to reset">Exposure <input id="ev-r" type="range" min="-6" max="6" step="0.1" value="0"><b id="ev-n">+0.0</b></label>
       </div>
       <div class="vrow tt-only">
         <button id="back" class="btn primary sm" hidden title="The view was moved: this is a free camera. Back to the turntable camera (F)">◉ Back to camera</button>

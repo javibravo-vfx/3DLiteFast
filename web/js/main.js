@@ -11,7 +11,7 @@ import { createLookdev, LK_DEF, LK_RESET, LK_HDRIS, LK_FILMS, LK_FIELDS, LK_N, L
 import { enhanceNumbers, fpsMenu } from './numbers.js';
 import { logo, logoSet, logoReset, logoSave, onLogo, logoIsDefault } from './logo.js';
 
-export const VERSION = '0.5.0';
+export const VERSION = '0.5.1';
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 const fmtBytes = (b) => b > 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b > 1e6 ? (b / 1e6).toFixed(1) + ' MB' : (b / 1e3).toFixed(0) + ' KB';
@@ -107,7 +107,7 @@ function displayMaterial(mesh, mode) {
 }
 function applyMode() {
   if (M) for (const o of M.meshes) o.material = displayMaterial(o, P.mode);
-  $('shade').value = P.mode;
+  document.querySelectorAll('#shade button').forEach(b => b.classList.toggle('on', b.dataset.mode === P.mode));
   $('viewxf').disabled = P.mode === 'flat';
   $('viewxf').title = P.mode === 'flat' ? 'Flat shows the colors as they are (sRGB, no tone map)' : 'Viewer: how the render goes to the screen';
   ld?.materialsChanged();
@@ -204,6 +204,7 @@ async function openEntries(entries, label) {
   busy('');
   document.body.classList.add('has-model');
   $('still-top').disabled = false;
+  $('fname').textContent = r.main.name;
   const title = r.main.name + ' — 3D Lite Fast';
   document.title = title; desktop.setTitle(title);
   if (r.extraImages.length) {
@@ -597,7 +598,7 @@ function buildPanel() {
 // ---------- lo que muestra cada control ----------
 function setVal(id, v) { const e = $(id); if (!e || document.activeElement === e || e.parentNode?.classList?.contains('scrubbing')) return; if (e.type === 'checkbox') e.checked = !!v; else e.value = v; }
 function syncUI() {
-  for (const [id, k] of [['int', 'int'], ['skyint', 'skyInt'], ['sunaz', 'sunAz'], ['sunel', 'sunEl'], ['sunint', 'sunInt'], ['skyt', 'skyT'], ['skyalb', 'skyAlb'], ['rot', 'rot'], ['blur', 'blur'], ['ev', 'ev'], ['ev-top', 'ev'],
+  for (const [id, k] of [['int', 'int'], ['skyint', 'skyInt'], ['sunaz', 'sunAz'], ['sunel', 'sunEl'], ['sunint', 'sunInt'], ['skyt', 'skyT'], ['skyalb', 'skyAlb'], ['rot', 'rot'], ['blur', 'blur'], ['ev', 'ev'],
     ['spp', 'spp'], ['bounces', 'bounces'], ['lens', 'lens'], ['film', 'film'], ['elev', 'elev'], ['fill', 'fill'], ['v-lens', 'lens'], ['v-film', 'film'], ['v-elev', 'elev'], ['v-fill', 'fill'],
     ['bars', 'bars'], ['start', 'start'], ['offx', 'offX'], ['offy', 'offY'], ['offz', 'offZ'], ['project', 'project'], ['artist', 'artist']]) setVal(id, P[k]);
   for (const [id, k] of [['up', 'up'], ['yaw', 'yaw'], ['units', 'units'], ['cs', 'cs'], ['bgmode', 'bgMode'], ['dir', 'dir'], ['text', 'text'], ['font', 'font'], ['align', 'align'], ['talign', 'talign'], ['pbsize', 'pbSize'], ['pbq', 'pbQ'], ['viewxf', 'view'], ['nav', 'profile']]) setVal(id, String(P[k]));
@@ -609,7 +610,8 @@ function syncUI() {
   $('env-hdri').hidden = P.env !== 'hdri'; $('env-sky').hidden = P.env === 'hdri'; $('env-colors').hidden = P.env !== 'colors'; $('env-phys').hidden = P.env !== 'phys';
   $('bgc-row').hidden = P.bgMode !== 'color';
   document.querySelectorAll('#fields input').forEach(i => { i.checked = !!P.fields[i.dataset.k]; });
-  setVal('engine', P.engine);
+  $('e-raster').classList.toggle('on', P.engine === 'raster'); $('e-pt').classList.toggle('on', P.engine === 'pt');
+  setVal('ev-r', P.ev); $('ev-n').textContent = (P.ev >= 0 ? '+' : '') + (+P.ev).toFixed(1);
   $('pt-st').textContent = P.engine === 'pt' ? 'on' : 'off';
   document.body.classList.toggle('lookdev', !!P.lookdev);
   pills();
@@ -666,7 +668,7 @@ function changed(kind) {
 }
 function bindPanel() {
   const bindNum = (id, k, kind, min, max) => $(id).addEventListener('change', () => { const v = +$(id).value; P[k] = Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : LK_DEF[k]; changed(kind); });
-  bindNum('int', 'int', 'env', 0, 20); bindNum('rot', 'rot', 'env', -360, 360); bindNum('blur', 'blur', 'env', 0, 1); bindNum('ev', 'ev', 'view', -10, 10); bindNum('ev-top', 'ev', 'view', -10, 10);
+  bindNum('int', 'int', 'env', 0, 20); bindNum('rot', 'rot', 'env', -360, 360); bindNum('blur', 'blur', 'env', 0, 1); bindNum('ev', 'ev', 'view', -10, 10);
   bindNum('skyint', 'skyInt', 'envbuild', 0, 20); bindNum('sunaz', 'sunAz', 'envbuild', -360, 360); bindNum('sunel', 'sunEl', 'envbuild', -10, 90);
   bindNum('sunint', 'sunInt', 'envbuild', 0, 20); bindNum('skyt', 'skyT', 'envbuild', 1.7, 10); bindNum('skyalb', 'skyAlb', 'envbuild', 0, 1);
   bindNum('spp', 'spp', 'pt', 1, 100000); bindNum('bounces', 'bounces', 'pt', 1, 30);
@@ -723,7 +725,7 @@ function bindPanel() {
   // otros
   $('apply-tex').onclick = () => { if (!M) { toast('Open a model first', true); return; } $('tex-input').click(); };
   $('tex-input').onchange = () => { const fs = [...$('tex-input').files]; $('tex-input').value = ''; if (fs.length) applyImages(fs.map(f => entryFromFile(f)), selected && selected !== M.object ? [selected] : null); };
-  $('remove').onclick = () => { clearModel(); document.title = '3D Lite Fast'; desktop.setTitle('3D Lite Fast'); };
+  $('remove').onclick = () => { clearModel(); $('fname').textContent = ''; document.title = '3D Lite Fast'; desktop.setTitle('3D Lite Fast'); };
   $('still2').onclick = $('p-still').onclick = () => ld.still();
   $('pb2').onclick = $('p-pb').onclick = () => playblast();
 }
@@ -778,7 +780,10 @@ function bindUI() {
   };
   input.onchange = () => { const fs = [...input.files]; input.value = ''; if (fs.length) openEntries(fs.map(f => entryFromFile(f))); };
   $('empty-open').onclick = () => $('open').click();
-  $('shade').onchange = () => { P.mode = $('shade').value; savePrefs(); applyMode(); view.focus(); };
+  document.querySelectorAll('#shade button').forEach(b => b.onclick = () => { P.mode = b.dataset.mode; savePrefs(); applyMode(); });
+  // Exposure: el slider (doble click: 0)
+  $('ev-r').addEventListener('input', () => { P.ev = +$('ev-r').value; $('ev-n').textContent = (P.ev >= 0 ? '+' : '') + P.ev.toFixed(1); setVal('ev', P.ev); savePrefs(); ld.dirty(); });
+  $('ev-r').addEventListener('dblclick', () => { P.ev = 0; changed('view'); });
   $('viewxf').innerHTML = R3_VIEWS.map(([v, n]) => `<option value="${v}">${n}</option>`).join('');
   $('hdri-q').innerHTML = `<option value="" disabled>${'—'}</option>` + LK_HDRIS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('') + '<option value="user" disabled>Your HDRI</option>';
   $('nav').innerHTML = PROFILES.map(p => `<option value="${p}">${PROFILE_NAMES[p]}</option>`).join('');
@@ -786,7 +791,8 @@ function bindUI() {
   const toggleGrid = () => { P.grid = !P.grid; savePrefs(); applyGrid(); };
   $('c-grid').onclick = toggleGrid; $('m-grid').onchange = toggleGrid;
   $('turntable').onclick = () => setLookdev(!P.lookdev);
-  $('engine').onchange = () => { ld.engine($('engine').value); syncUI(); applyGrid(); view.focus(); };
+  $('e-raster').onclick = () => { ld.engine('raster'); syncUI(); applyGrid(); };
+  $('e-pt').onclick = () => { ld.engine('pt'); syncUI(); applyGrid(); };
   $('gpux').onclick = () => ld.gpuClear();
   const toggleHq = () => { P.hq = !P.hq; savePrefs(); syncUI(); ld.dirty(); };
   $('c-hq').onclick = toggleHq; $('m-hq').onchange = toggleHq;

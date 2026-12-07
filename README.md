@@ -1,5 +1,5 @@
 # 3D Lite Fast
-> v0.5.0 · fast, read-only 3D model viewer · Windows (portable exe) and any browser
+> v0.5.1 · fast, read-only 3D model viewer · Windows (portable exe) and any browser
 
 Companion to Photo Lite Fast and VFX Explorer: double-click or drop a model and it is on screen, lit by an HDRI, in about the time it takes to read the file. It never writes the files it opens.
 
@@ -27,10 +27,11 @@ Drop or select **the model and its images at the same time** (or its folder, or 
 Textures are found by **file name**: paths of another machine (`C:\Users\someone\textures\wood.png`) resolve to the file next to the model or in a subfolder (`textures/`, `maps/`…). In the desktop app this happens by itself when you open just the model; in the browser drop the folder, the ZIP or the files together.
 
 ## Layout
-- **Top bar**, like Photo Lite Fast: Open (folder icon), **Shading** (Lit, Flat, Clay, Wire, UV), **Engine** (Raster, Path trace), **HDRI**, then **Display** (the view transform), **Exposure**, Still, the panel, the ⚙ menu (version, Check for updates, update every day, Max quality, Grid, Panel, Reset all settings) and full screen (F11).
-- **Pills above the view**, like 3D Camera Pin, to turn on and off what is in the panel: **Turntable**, HDRI background, Grid, Shadow, Ground, Max quality (Raster) or Denoise (Path trace); in Turntable also Refs, Burn-in and Logo, and below them LENS, FILM, HEIGHT and ZOOM.
+- **Top bar**, like Photo Lite Fast: Open (folder icon), the name of the file, Still, the panel, the ⚙ menu (version, Check for updates, update every day, Max quality, Grid, Panel, Reset all settings) and full screen (F11).
+- **Bar above the view**, like the Lookdev of 3D Camera Pin: **Turntable**, the shading (**Lit · Flat · Clay · Wire · UV**), the **HDRI**, the engine (**Raster · Path trace**) and the **Viewer**; below, the pills that turn on and off what is in the panel (HDRI background, Grid, Shadow, Ground, Max quality or Denoise; in Turntable also Refs, Burn-in and Logo) and the **Exposure** slider (double click: 0); in Turntable, LENS, FILM, HEIGHT and ZOOM.
 - **Bar below the view**: triangles, meshes and time to open, the hint of the tool, the state of Max quality / Path trace and **NAV** (the mouse style).
 - **Tools on the left** and **panel on the right**, like 3D Camera Pin. The app starts on a black background (Environment › Background).
+- **Icon**: the light blue wire cube with one edge in yellow, like the other logos of the suite.
 
 ## Viewer
 - **Lit / Flat / Clay / Wire / UV** (1–5). **Flat** is unlit, like 3D Camera Pin: the texture or the vertex colors as they are (sRGB, no tone map), for scans. UV is a lettered checker to read UV layouts.

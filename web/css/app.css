@@ -233,3 +233,15 @@ body:not(.lookdev) .sec.lk-only { display: none; }
 #pb-video { width: 100%; max-height: 40vh; background: #000; border-radius: 6px; }
 .modal-btns { display: flex; justify-content: flex-end; gap: 6px; }
 ::-webkit-scrollbar { width: 9px; height: 9px; } ::-webkit-scrollbar-thumb { background: #414141; border-radius: 5px; } ::-webkit-scrollbar-track { background: transparent; }
+
+/* la barra de la vista: desplegables, segmentos y el slider de Exposure como el Lookdev de 3D Camera Pin */
+.fname { color: var(--plf-fg); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; }
+.vbar .seg { padding: 2px; border-radius: 13px; background: #1f1f1f; border: 1px solid #2c2c2c; }
+.vbar .seg button { height: 22px; padding: 0 10px; border-radius: 11px; font-size: 12px; }
+.vbar .seg button.on { background: var(--accent-soft); color: var(--fg); box-shadow: inset 0 0 0 1px var(--accent-hi); }
+select.vsel { height: 26px; border: 0; border-radius: 13px; background-color: #262626; padding: 0 26px 0 11px; font-size: 12px; color: var(--text); max-width: 190px; cursor: pointer; background-position: right 10px center; }
+select.vsel:hover { background-color: #333; color: var(--fg); }
+.vbar .tool.sm { width: 26px; height: 26px; }
+.vpchip.evc { cursor: default; color: var(--muted); }
+.vpchip.evc input[type=range] { width: 110px; }
+.vpchip.evc b { font: 500 11px var(--f-num); color: var(--text); min-width: 34px; text-align: right; }

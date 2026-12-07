@@ -48,7 +48,7 @@ Wheel zooms in every profile. **Hold RMB** (no modifiers) to fly: move the mouse
 Locally: Node 18+, Rust stable, then `npx @tauri-apps/cli@2 build --no-bundle` → `src-tauri/target/release/3DLiteFast.exe`. `npx @tauri-apps/cli@2 dev` would need a dev server; simpler to iterate in the browser (below).
 
 ## Browser
-Serve `web/` over http (it uses ES modules and a worker): `python -m http.server 8660 -d web` and open http://127.0.0.1:8660/. Same viewer; models are read locally and never uploaded.
+Serve `web/` over http (it uses ES modules and a worker). On Windows, without installing anything: **`3DLiteFast_web.bat`** (PowerShell serves `web/` on http://localhost:8660/ and opens the browser). Or `python -m http.server 8660 -d web`. Same viewer; models are read locally and never uploaded.
 
 ## Tests
 `node --test tests/*.mjs` (navigation and camera math, the OBJ reader).

@@ -48,3 +48,7 @@ desktop.saveFile = async function (blob, name) {
   const bytes = new Uint8Array(await blob.arrayBuffer());
   return T.core.invoke('save_file', bytes, { headers: { 'x-name': encodeURIComponent(name) } });
 };
+desktop.toggleFullscreen = async function () {
+  const w = T.window.getCurrentWindow();
+  await w.setFullscreen(!(await w.isFullscreen()));
+};

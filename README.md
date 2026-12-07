@@ -1,9 +1,9 @@
 # 3D Lite Fast
-> v0.4.1 · fast, read-only 3D model viewer · Windows (portable exe) and any browser
+> v0.5.0 · fast, read-only 3D model viewer · Windows (portable exe) and any browser
 
 Companion to Photo Lite Fast and VFX Explorer: double-click or drop a model and it is on screen, lit by an HDRI, in about the time it takes to read the file. It never writes the files it opens.
 
-It is a web app (three.js r187, no build step, everything in `web/`) inside a small native window (Tauri 2, `src-tauri/`), the same engine and look as 3D Camera Pin, with **the Lookdev of 3D Camera Pin built in**.
+It is a web app (three.js r187, no build step, everything in `web/`) inside a small native window (Tauri 2, `src-tauri/`), the same engine and look as 3D Camera Pin, with **the Lookdev of 3D Camera Pin built in** (the Turntable mode).
 
 ## Formats
 | Format | Notes |
@@ -26,6 +26,12 @@ Drop or select **the model and its images at the same time** (or its folder, or 
 
 Textures are found by **file name**: paths of another machine (`C:\Users\someone\textures\wood.png`) resolve to the file next to the model or in a subfolder (`textures/`, `maps/`…). In the desktop app this happens by itself when you open just the model; in the browser drop the folder, the ZIP or the files together.
 
+## Layout
+- **Top bar**, like Photo Lite Fast: Open (folder icon), **Shading** (Lit, Flat, Clay, Wire, UV), **Engine** (Raster, Path trace), **HDRI**, then **Display** (the view transform), **Exposure**, Still, the panel, the ⚙ menu (version, Check for updates, update every day, Max quality, Grid, Panel, Reset all settings) and full screen (F11).
+- **Pills above the view**, like 3D Camera Pin, to turn on and off what is in the panel: **Turntable**, HDRI background, Grid, Shadow, Ground, Max quality (Raster) or Denoise (Path trace); in Turntable also Refs, Burn-in and Logo, and below them LENS, FILM, HEIGHT and ZOOM.
+- **Bar below the view**: triangles, meshes and time to open, the hint of the tool, the state of Max quality / Path trace and **NAV** (the mouse style).
+- **Tools on the left** and **panel on the right**, like 3D Camera Pin. The app starts on a black background (Environment › Background).
+
 ## Viewer
 - **Lit / Flat / Clay / Wire / UV** (1–5). **Flat** is unlit, like 3D Camera Pin: the texture or the vertex colors as they are (sRGB, no tone map), for scans. UV is a lettered checker to read UV layouts.
 - **Color like the Lookdev of 3D Camera Pin**: Raster works in ACEScg and Path trace in linear Rec.709; the **View** (ACES 1.0 · Rec.709 or sRGB, Rec.709, sRGB, Raw) takes it to the screen; **EV** before it. **Max quality**: while the view is still it averages renders with the camera moved less than a pixel.
@@ -39,8 +45,8 @@ Textures are found by **file name**: paths of another machine (`C:\Users\someone
 - **Still** saves the view as a PNG with the quality of the engine.
 - Renders only when something changes: no GPU use while idle.
 
-## Lookdev (T)
-The **Lookdev** button turns the view into the Lookdev of 3D Camera Pin (the Lookdev Rig of the 3ds Max toolbar):
+## Turntable (T)
+The **Turntable** pill (first above the view) turns the view into the Lookdev of 3D Camera Pin (the Lookdev Rig of the 3ds Max toolbar):
 - A **16:9 frame** and the **turntable camera**: frames 1–120 the camera and the light orbit the model together, 121–240 the light alone turns 360°. **LENS, FILM, HEIGHT, ZOOM** on the bar (numbers that drag sideways), film back presets, direction. Navigating leaves it (a free camera: the frame turns blue); **Back to camera** (F) returns.
 - **References**: chrome ball, 18% grey ball and ColorChecker fixed in the lower right corner (Refs).
 - **Burn-in** like VFX Shooting Sup (project, asset, LOOKDEV, HDRI, rotation, EV, lens, film, view, engine, frame, pass, date, artist), previewed on the view, with the **logo**: the 3D Lite Fast icon by default, or yours (circle mask, position, size).

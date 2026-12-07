@@ -11,7 +11,7 @@ import { createLookdev, LK_DEF, LK_RESET, LK_HDRIS, LK_FILMS, LK_FIELDS, LK_N, L
 import { enhanceNumbers, fpsMenu } from './numbers.js';
 import { logo, logoSet, logoReset, logoSave, onLogo, logoIsDefault } from './logo.js';
 
-export const VERSION = '0.4.1';
+export const VERSION = '0.5.0';
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 const fmtBytes = (b) => b > 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b > 1e6 ? (b / 1e6).toFixed(1) + ' MB' : (b / 1e3).toFixed(0) + ' KB';
@@ -25,6 +25,7 @@ const P = Object.assign(lkClone(LK_DEF), VIEW_DEF, saved, { fields: Object.assig
 if (!Array.isArray(P.lights)) P.lights = [];
 if (!R3_VIEWS.some(v => v[0] === P.view)) P.view = LK_DEF.view;
 if (P.hdri === 'user') P.hdri = 'studio';
+if (!P.blackBg) { P.bgMode = 'color'; P.bg = '#000000'; P.blackBg = true; }
 const savePrefs = () => { try { localStorage.setItem(PREF_KEY, JSON.stringify(P)); } catch { /* sin storage */ } };
 
 // ---------- renderer y escena ----------
@@ -59,7 +60,7 @@ function layoutGrid() {
   scene.add(grid);
   applyGrid();
 }
-function applyGrid() { if (grid) grid.visible = P.grid && !P.lookdev && P.engine !== 'pt'; $('grid').classList.toggle('on', P.grid); redraw(); }
+function applyGrid() { if (grid) grid.visible = P.grid && !P.lookdev && P.engine !== 'pt'; pills(); ld?.dirty(); redraw(); }
 
 // ---------- el modelo ----------
 let M = null; // { root, pivot, object, meshes, vertexNodes, abc, clips, info, mixer, upAuto, bounds, unit }
@@ -106,7 +107,7 @@ function displayMaterial(mesh, mode) {
 }
 function applyMode() {
   if (M) for (const o of M.meshes) o.material = displayMaterial(o, P.mode);
-  document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.mode === P.mode));
+  $('shade').value = P.mode;
   $('viewxf').disabled = P.mode === 'flat';
   $('viewxf').title = P.mode === 'flat' ? 'Flat shows the colors as they are (sRGB, no tone map)' : 'Viewer: how the render goes to the screen';
   ld?.materialsChanged();
@@ -608,12 +609,10 @@ function syncUI() {
   $('env-hdri').hidden = P.env !== 'hdri'; $('env-sky').hidden = P.env === 'hdri'; $('env-colors').hidden = P.env !== 'colors'; $('env-phys').hidden = P.env !== 'phys';
   $('bgc-row').hidden = P.bgMode !== 'color';
   document.querySelectorAll('#fields input').forEach(i => { i.checked = !!P.fields[i.dataset.k]; });
-  $('e-raster').classList.toggle('on', P.engine === 'raster'); $('e-pt').classList.toggle('on', P.engine === 'pt');
+  setVal('engine', P.engine);
   $('pt-st').textContent = P.engine === 'pt' ? 'on' : 'off';
-  $('hq').classList.toggle('on', !!P.hq); $('hq').hidden = P.engine === 'pt';
-  $('lookdev').classList.toggle('on', !!P.lookdev); document.body.classList.toggle('lookdev', !!P.lookdev);
-  $('lkbar').hidden = !P.lookdev;
-  $('c-refs').classList.toggle('on', P.refsOn !== false); $('c-burn').classList.toggle('on', !!P.burn);
+  document.body.classList.toggle('lookdev', !!P.lookdev);
+  pills();
   $('lm-hl').classList.toggle('on', P.lmode !== 'orb'); $('lm-orb').classList.toggle('on', P.lmode === 'orb');
   setVal('p-fps', +(+P.fps).toFixed(3));
   const dur = +(LK_N / (+P.fps || 24)).toFixed(2);
@@ -622,6 +621,14 @@ function syncUI() {
   $('model-st').textContent = M ? `${M.unit === 1 ? 'm' : ({ 0.01: 'cm', 0.001: 'mm', 0.0254: 'in' })[M.unit] || ''} · ${(M.upUsed || 'y').toUpperCase()} up` : '';
   logoUI(); lightsUI(); turnUI(ld.frame());
   $('timeline').hidden = !T || P.lookdev; $('turnbar').hidden = !P.lookdev;
+}
+// las pastillas de arriba de la vista y el menú: lo mismo que el panel, prendido o apagado
+function pills() {
+  const pr = (id, on) => { const e = $(id); if (e) e.setAttribute('aria-pressed', String(!!on)); };
+  pr('turntable', P.lookdev); pr('c-show', P.bgMode === 'hdri'); pr('c-grid', P.grid); pr('c-shadow', P.shadow); pr('c-ground', P.ground);
+  pr('c-hq', P.hq); pr('c-dn', P.dn); pr('c-refs', P.refsOn !== false); pr('c-burn', P.burn); pr('c-logo', P.logo);
+  $('c-hq').hidden = P.engine === 'pt'; $('c-dn').hidden = P.engine !== 'pt'; $('c-grid').hidden = !!P.lookdev;
+  $('m-hq').checked = !!P.hq; $('m-grid').checked = !!P.grid; $('m-panel').checked = !!P.panel;
 }
 function turnUI(f) {
   $('p-f').value = f; $('p-n').textContent = ld.fno(f); $('p-end').textContent = ld.fno(LK_N);
@@ -771,22 +778,38 @@ function bindUI() {
   };
   input.onchange = () => { const fs = [...input.files]; input.value = ''; if (fs.length) openEntries(fs.map(f => entryFromFile(f))); };
   $('empty-open').onclick = () => $('open').click();
-  document.querySelectorAll('#modes button').forEach(b => b.onclick = () => { P.mode = b.dataset.mode; savePrefs(); applyMode(); });
+  $('shade').onchange = () => { P.mode = $('shade').value; savePrefs(); applyMode(); view.focus(); };
   $('viewxf').innerHTML = R3_VIEWS.map(([v, n]) => `<option value="${v}">${n}</option>`).join('');
   $('hdri-q').innerHTML = `<option value="" disabled>${'—'}</option>` + LK_HDRIS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('') + '<option value="user" disabled>Your HDRI</option>';
   $('nav').innerHTML = PROFILES.map(p => `<option value="${p}">${PROFILE_NAMES[p]}</option>`).join('');
   $('nav').onchange = () => { P.profile = $('nav').value; savePrefs(); hint(); view.focus(); };
-  $('grid').onclick = () => { P.grid = !P.grid; savePrefs(); applyGrid(); };
-  $('lookdev').onclick = () => setLookdev(!P.lookdev);
-  $('e-raster').onclick = () => { ld.engine('raster'); syncUI(); applyGrid(); };
-  $('e-pt').onclick = () => { ld.engine('pt'); syncUI(); applyGrid(); };
+  const toggleGrid = () => { P.grid = !P.grid; savePrefs(); applyGrid(); };
+  $('c-grid').onclick = toggleGrid; $('m-grid').onchange = toggleGrid;
+  $('turntable').onclick = () => setLookdev(!P.lookdev);
+  $('engine').onchange = () => { ld.engine($('engine').value); syncUI(); applyGrid(); view.focus(); };
   $('gpux').onclick = () => ld.gpuClear();
-  $('hq').onclick = () => { P.hq = !P.hq; savePrefs(); syncUI(); ld.dirty(); };
+  const toggleHq = () => { P.hq = !P.hq; savePrefs(); syncUI(); ld.dirty(); };
+  $('c-hq').onclick = toggleHq; $('m-hq').onchange = toggleHq;
   $('still-top').onclick = () => ld.still();
   $('back').onclick = () => ld.back();
+  // las pastillas: las mismas opciones que el panel
+  $('c-show').onclick = () => { if (P.bgMode === 'hdri') P.bgMode = P.bgPrev || 'color'; else { P.bgPrev = P.bgMode; P.bgMode = 'hdri'; } changed('env'); };
+  $('c-shadow').onclick = () => { P.shadow = !P.shadow; changed('refs'); };
+  $('c-ground').onclick = () => { P.ground = !P.ground; changed('place'); };
+  $('c-dn').onclick = () => { P.dn = !P.dn; changed('pt'); };
   $('c-refs').onclick = () => { P.refsOn = P.refsOn === false; changed('refs'); };
   $('c-burn').onclick = () => { P.burn = !P.burn; changed('refs'); };
-  $('panel-toggle').onclick = () => { P.panel = !P.panel; savePrefs(); document.body.classList.toggle('no-panel', !P.panel); };
+  $('c-logo').onclick = () => { P.logo = !P.logo; changed('burn'); };
+  const togglePanel = () => { P.panel = !P.panel; savePrefs(); document.body.classList.toggle('no-panel', !P.panel); pills(); };
+  $('panel-toggle').onclick = togglePanel; $('m-panel').onchange = togglePanel;
+  // menú de engranaje
+  $('menu').onclick = (e) => { e.stopPropagation(); $('menupop').hidden = !$('menupop').hidden; };
+  document.addEventListener('pointerdown', (e) => { if (!$('menupop').hidden && !e.target.closest('.menuw')) $('menupop').hidden = true; });
+  $('m-update').onclick = () => { $('menupop').hidden = true; if (desktop.available) checkUpdates(true); else toast('Updates are for the desktop app; the browser always runs the files it is served'); };
+  $('m-reset').onclick = () => { if (!confirmReset()) return; try { localStorage.removeItem(PREF_KEY); } catch { /* */ } location.reload(); };
+  $('fullscreen').onclick = () => toggleFullscreen();
+  $('up-auto').checked = P.autoUpdate;
+  $('up-auto').onchange = () => { P.autoUpdate = $('up-auto').checked; savePrefs(); };
   document.body.classList.toggle('no-panel', !P.panel);
   // herramientas
   $('t-nav').onclick = () => setTool('nav'); $('t-meas').onclick = () => setTool(curTool === 'measure' ? 'nav' : 'measure');
@@ -815,11 +838,13 @@ function bindUI() {
     const k = e.key.toLowerCase();
     if ((e.ctrlKey || e.metaKey) && k === 'o') { e.preventDefault(); $('open').click(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'F11') { e.preventDefault(); toggleFullscreen(); return; }
     if (k === 'f') { if (P.lookdev && ld.isFree()) ld.back(); else if (!P.lookdev) frameAll(); }
     else if (k === 'a' && !P.lookdev) { select(null); frameAll(); }
     else if (k >= '1' && k <= '5') { P.mode = ['lit', 'flat', 'clay', 'wire', 'uv'][+k - 1]; savePrefs(); applyMode(); }
-    else if (k === 'g' && !navCtl?.isDragging()) $('grid').click();
+    else if (k === 'g') $('c-grid').click();
     else if (k === 'p') $('panel-toggle').click();
+    else if (k === 'escape' && !$('menupop').hidden) { $('menupop').hidden = true; }
     else if (k === 't') setLookdev(!P.lookdev);
     else if (k === 'n') setTool('nav');
     else if (k === 'm') setTool(curTool === 'measure' ? 'nav' : 'measure');
@@ -849,6 +874,18 @@ function bindUI() {
     openEntries(await entriesFromDrop(e.dataTransfer));
   });
 }
+let resetArmed = 0;
+function confirmReset() {
+  // dos clicks seguidos: el primero avisa (no hay diálogos del sistema en la vista)
+  if (Date.now() - resetArmed < 4000) return true;
+  resetArmed = Date.now(); $('m-reset').textContent = 'Click again to reset all settings';
+  setTimeout(() => { $('m-reset').textContent = 'Reset all settings'; }, 4000);
+  return false;
+}
+async function toggleFullscreen() {
+  if (desktop.available) { await desktop.toggleFullscreen(); return; }
+  if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {});
+}
 function resetView() {
   if (P.lookdev) { for (const k of ['lens', 'elev', 'fill']) P[k] = LK_DEF[k]; ld.L.free = false; ld.back(); $('back').hidden = true; frameEl.classList.remove('free'); changed('cam'); }
   else { select(null); frameAll(); }
@@ -860,10 +897,6 @@ async function initUpdates() {
   if (!desktop.available) return;
   const info = await desktop.info().catch(() => null);
   if (info?.version) $('version').textContent = 'v' + info.version;
-  $('version').title = 'Check for updates';
-  $('version').onclick = () => checkUpdates(true);
-  $('up-auto').checked = P.autoUpdate;
-  $('up-auto').onchange = () => { P.autoUpdate = $('up-auto').checked; savePrefs(); };
   $('up-later').onclick = () => { if (offer) { P.updateSkip = offer.version; savePrefs(); } $('update').hidden = true; };
   $('up-go').onclick = async () => {
     if (!offer) return;

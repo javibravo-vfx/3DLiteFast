@@ -95,3 +95,8 @@ body.has-model .empty { display: none; }
 ::-webkit-scrollbar { width: 9px; height: 9px; } ::-webkit-scrollbar-thumb { background: #414141; border-radius: 5px; } ::-webkit-scrollbar-track { background: transparent; }
 
 .btn.mini { font-size: 11px; padding: 2px 7px; text-transform: none; letter-spacing: 0; font-weight: 400; }
+.ver[title] { cursor: pointer; } .ver[title]:hover { color: var(--accent-text); }
+.update { position: absolute; top: 12px; right: 12px; z-index: 8; background: #1d1d1df2; border: 1px solid var(--accent); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 6px 24px #0008; color: var(--fg); max-width: 360px; }
+.update .bar { height: 3px; background: #2a2a2a; border-radius: 2px; overflow: hidden; } .update .bar i { display: block; height: 100%; width: 0; background: var(--accent-hi); }
+.update .up-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.update .up-auto { color: var(--muted); display: flex; gap: 4px; align-items: center; margin-left: auto; }

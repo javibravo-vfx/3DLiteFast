@@ -3,6 +3,8 @@
 // hay al lado del modelo (texturas, .mtl, .bin). La app los lee del disco por el protocolo asset. Nunca escribe.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod update;
+
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -17,6 +19,8 @@ struct FileEntry {
 }
 
 struct LaunchPaths(Mutex<Vec<String>>);
+// --pretend-version X: la app se cree esa versión, para probar el auto update con un release que ya existe
+struct Pretend(Option<String>);
 
 // lo que puede acompañar a un modelo
 const SIDE_EXT: &[&str] = &[
@@ -108,6 +112,28 @@ async fn list_files(paths: Vec<String>) -> Vec<FileEntry> {
     out
 }
 
+#[derive(Serialize)]
+struct AppInfo {
+    version: String,
+    desktop: bool,
+}
+
+#[tauri::command]
+fn app_info(pretend: tauri::State<Pretend>) -> AppInfo {
+    AppInfo { version: pretend.0.clone().unwrap_or_else(|| env!("CARGO_PKG_VERSION").into()), desktop: true }
+}
+
+#[tauri::command]
+async fn check_update(pretend: tauri::State<'_, Pretend>) -> Result<Option<update::Offer>, String> {
+    let current = pretend.0.clone().unwrap_or_else(|| env!("CARGO_PKG_VERSION").into());
+    tauri::async_runtime::spawn_blocking(move || update::check(&current)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn apply_update(app: tauri::AppHandle, url: String, size: u64, digest: Option<String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || update::apply(&app, &url, size, digest)).await.map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 async fn pick_files(app: tauri::AppHandle) -> Vec<String> {
     app.dialog()
@@ -127,15 +153,20 @@ async fn pick_files(app: tauri::AppHandle) -> Vec<String> {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args()
-        .skip(1)
-        .filter(|a| !a.starts_with("--"))
+    let all: Vec<String> = std::env::args().skip(1).collect();
+    let pretend = all.iter().position(|a| a == "--pretend-version").and_then(|i| all.get(i + 1)).cloned();
+    let args: Vec<String> = all
+        .iter()
+        .filter(|a| !a.starts_with("--") && Some(*a) != pretend.as_ref())
         .filter(|a| Path::new(a).exists())
+        .cloned()
         .collect();
+    update::cleanup();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(LaunchPaths(Mutex::new(args)))
-        .invoke_handler(tauri::generate_handler![launch_paths, list_files, pick_files])
+        .manage(Pretend(pretend))
+        .invoke_handler(tauri::generate_handler![launch_paths, list_files, pick_files, app_info, check_update, apply_update])
         .run(tauri::generate_context!())
         .expect("error while running 3D Lite Fast");
 }

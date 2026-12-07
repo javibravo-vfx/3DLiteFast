@@ -16,7 +16,7 @@
 </head>
 <body>
 <header class="appbar">
-  <div class="brand"><span class="dot"></span>3D Lite Fast <span id="version" class="ver"></span></div>
+  <div class="brand"><span class="dot"></span>3D Lite Fast <span id="version" class="ver" title="Check for updates"></span></div>
   <button id="open" class="btn primary" title="Open a model (Ctrl+O)">Open…</button>
   <div class="sep"></div>
   <div id="modes" class="seg" title="Display (1–4)">
@@ -56,6 +56,15 @@
     <div id="hint" class="hint"></div>
     <div id="drop" class="drop" hidden><div>Drop to open</div></div>
     <div id="toast" class="toast"></div>
+    <div id="update" class="update" hidden>
+      <div><b id="up-t"></b> <span id="up-sub" class="muted"></span></div>
+      <div class="bar" hidden><i id="up-bar"></i></div>
+      <div class="up-row">
+        <button id="up-go" class="btn primary">Update and restart</button>
+        <button id="up-later" class="btn">Later</button>
+        <label class="up-auto"><input id="up-auto" type="checkbox"> Check every day</label>
+      </div>
+    </div>
   </div>
   <aside id="side">
     <div class="card grow-card">

@@ -10,7 +10,7 @@ import { TGALoader } from 'three/addons/loaders/TGALoader.js';
 import { TIFFLoader } from 'three/addons/loaders/TIFFLoader.js';
 import { desktop } from './desktop.js';
 
-export const VERSION = '0.2.1';
+export const VERSION = '0.3.0';
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 const fmtBytes = (b) => b > 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b > 1e6 ? (b / 1e6).toFixed(1) + ' MB' : (b / 1e3).toFixed(0) + ' KB';
@@ -19,7 +19,7 @@ const fmtBytes = (b) => b > 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b > 1e6 ? (b / 
 const PREF_KEY = '3dlitefast.prefs';
 const prefs = Object.assign({
   mode: 'lit', env: 'studio', bg: 'gradient', ev: 0, envRot: 0, view: 'aces', grid: true, shadow: true,
-  up: 'auto', ground: true, profile: 'maya', panel: true, blur: 0.6,
+  up: 'auto', ground: true, profile: 'maya', panel: true, blur: 0.6, autoUpdate: true, updateChecked: 0, updateSkip: '',
 }, (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch { return {}; } })());
 const savePrefs = () => { try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch { /* sin storage */ } };
 
@@ -678,6 +678,44 @@ function dragNumber(el, get, set, step, done, reset) {
   el.addEventListener('dblclick', () => reset?.());
 }
 
+// ---------- actualizaciones ----------
+// Como VFX Explorer: cada día (10 s después de abrir, sin trabar nada) pregunta a GitHub si hay un release más nuevo;
+// si hay, un aviso con Update and restart. Click en la versión: chequea ahora. Sin conexión no pasa nada.
+let offer = null;
+async function initUpdates() {
+  if (!desktop.available) return;
+  const info = await desktop.info().catch(() => null);
+  if (info?.version) $('version').textContent = 'v' + info.version;
+  $('version').onclick = () => checkUpdates(true);
+  $('up-auto').checked = prefs.autoUpdate;
+  $('up-auto').onchange = () => { prefs.autoUpdate = $('up-auto').checked; savePrefs(); };
+  $('up-later').onclick = () => { if (offer) { prefs.updateSkip = offer.version; savePrefs(); } $('update').hidden = true; };
+  $('up-go').onclick = async () => {
+    if (!offer) return;
+    $('up-go').disabled = $('up-later').disabled = true; $('update').querySelector('.bar').hidden = false;
+    $('up-sub').textContent = 'Downloading…';
+    try {
+      await desktop.applyUpdate(offer, (got, total) => { $('up-bar').style.width = (100 * got / total).toFixed(1) + '%'; $('up-sub').textContent = `Downloading ${(got / 1e6).toFixed(1)} / ${(total / 1e6).toFixed(1)} MB`; });
+    } catch (e) {
+      $('up-go').disabled = $('up-later').disabled = false; $('update').querySelector('.bar').hidden = true;
+      $('up-sub').textContent = ''; toast(String(e), true);
+    }
+  };
+  if (prefs.autoUpdate && Date.now() - (prefs.updateChecked || 0) > 20 * 3600e3) setTimeout(() => checkUpdates(false), 10000);
+}
+async function checkUpdates(manual) {
+  try {
+    const o = await desktop.checkUpdate();
+    prefs.updateChecked = Date.now(); savePrefs();
+    if (!o) { if (manual) toast('3D Lite Fast is up to date'); return; }
+    if (!manual && prefs.updateSkip === o.version) return;
+    offer = o;
+    $('up-t').textContent = `3D Lite Fast ${o.version} is available`;
+    $('up-sub').textContent = `(you have ${o.current})`;
+    $('update').hidden = false;
+  } catch (e) { if (manual) toast(String(e), true); }
+}
+
 // ---------- arranque ----------
 let navCtl = null;
 async function boot() {
@@ -689,6 +727,7 @@ async function boot() {
   resize();
   requestAnimationFrame(tick);
   await desktop.init({ open: (entries) => openEntries(entries), toast });
+  initUpdates();
   window.__lite = { openEntries, scene, renderer, get model() { return M; }, prefs, seekFrame, setPlaying, rig, redraw };
 }
 boot();

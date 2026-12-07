@@ -35,3 +35,12 @@ export const desktop = {
   setTitle(t) { if (T) T.window.getCurrentWindow().setTitle(t).catch(() => {}); },
   close() { if (T) T.window.getCurrentWindow().close(); },
 };
+
+// ---------- actualizaciones (sólo en la app de escritorio) ----------
+desktop.info = async function () { return T ? T.core.invoke('app_info') : null; };
+desktop.checkUpdate = async function () { return T.core.invoke('check_update'); };
+desktop.applyUpdate = async function (offer, onProgress) {
+  const un = await T.event.listen('update-progress', (ev) => onProgress?.(ev.payload[0], ev.payload[1]));
+  try { await T.core.invoke('apply_update', { url: offer.url, size: offer.size, digest: offer.digest ?? null }); }
+  finally { un(); }
+};

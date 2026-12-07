@@ -1,5 +1,5 @@
 # 3D Lite Fast
-> v0.2.1 · fast, read-only 3D model viewer · Windows (portable exe) and any browser
+> v0.3.0 · fast, read-only 3D model viewer · Windows (portable exe) and any browser
 
 Companion to Photo Lite Fast and VFX Explorer: double-click or drop a model and it is on screen, lit by an HDRI, in about the time it takes to read the file. It never writes the files it opens.
 
@@ -50,7 +50,9 @@ Wheel zooms in every profile. **Hold RMB** (no modifiers) to fly: move the mouse
 ## Desktop app (Windows)
 `3DLiteFast.exe model.obj` opens the file (that is how VFX Explorer or "Open with" call it); dropping files or folders on the window works too. Portable: no installer, no registry. It uses the WebView2 runtime that comes with Windows 11 (on a machine without it, install the Evergreen runtime from Microsoft once). Viewer settings are kept by WebView2 in the user profile.
 
-**Build**: every push builds the exe on GitHub Actions (`.github/workflows/windows.yml`) and leaves it as an artifact of the run. A release with the ZIP is published **only** when a `v*` tag is pushed.
+**Updates**: like VFX Explorer, once a day (10 s after opening, in the background) it asks GitHub for a newer release and shows **Update and restart**: it downloads the new `3DLiteFast.exe` next to the current one, checks its size and SHA-256, swaps them and reopens. **Later** skips that version; click the version number to check now; untick **Check every day** to stop. `3DLiteFast.exe --pretend-version 0.0.1` tries the flow with the current release.
+
+**Build and release**: every push builds the exe on GitHub Actions (`.github/workflows/windows.yml`); on branches it stays as an artifact of the run. On `main`, after the tests and the build, the release of the version in `src-tauri/tauri.conf.json` is published if it does not exist yet (ZIP + exe, notes from the commits since the previous release). To release, raise the version.
 
 Locally: Node 18+, Rust stable, then `npx @tauri-apps/cli@2 build --no-bundle` → `src-tauri/target/release/3DLiteFast.exe`. `npx @tauri-apps/cli@2 dev` would need a dev server; simpler to iterate in the browser (below).
 

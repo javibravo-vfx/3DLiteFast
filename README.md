@@ -1,5 +1,5 @@
 # 3D Lite Fast
-> v0.4.0 · fast, read-only 3D model viewer · Windows (portable exe) and any browser
+> v0.4.1 · fast, read-only 3D model viewer · Windows (portable exe) and any browser
 
 Companion to Photo Lite Fast and VFX Explorer: double-click or drop a model and it is on screen, lit by an HDRI, in about the time it takes to read the file. It never writes the files it opens.
 

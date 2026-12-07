@@ -108,6 +108,9 @@ export function attachNavigation(el, rig, { getProfile, onChange, onClick, onSta
     drag = null; keys.clear(); el.classList.remove('flying');
   };
   el.addEventListener('contextmenu', e => e.preventDefault());
+  // el botón del medio: sin el autoscroll de Windows / WebView2
+  el.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); });
+  el.addEventListener('auxclick', e => { if (e.button === 1) e.preventDefault(); });
   el.addEventListener('pointerdown', e => {
     el.focus();
     down = { x: e.clientX, y: e.clientY, b: e.button };

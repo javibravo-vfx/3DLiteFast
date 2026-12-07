@@ -5,10 +5,12 @@ import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { OrbitRig, attachNavigation, PROFILES, PROFILE_NAMES, PROFILE_HINTS } from './nav.js';
-import { loadModel, entriesFromDrop, entryFromFile, extOf, MODEL_RE, cancelObj } from './loaders.js';
+import { loadModel, entriesFromDrop, entryFromFile, entryBlob, extOf, MODEL_RE, TEX_RE, cancelObj } from './loaders.js';
+import { TGALoader } from 'three/addons/loaders/TGALoader.js';
+import { TIFFLoader } from 'three/addons/loaders/TIFFLoader.js';
 import { desktop } from './desktop.js';
 
-export const VERSION = '0.2.0';
+export const VERSION = '0.2.1';
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 const fmtBytes = (b) => b > 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b > 1e6 ? (b / 1e6).toFixed(1) + ' MB' : (b / 1e3).toFixed(0) + ' KB';
@@ -252,9 +254,21 @@ function frameSelection() {
 let loadSeq = 0;
 async function openEntries(entries, label) {
   if (!entries.length) return;
-  // un HDRI solo: va al entorno
   const models = entries.filter(e => MODEL_RE.test(e.name) || extOf(e.name) === 'zip');
-  if (!models.length && entries.length === 1 && /\.(exr|hdr)$/i.test(entries[0].name)) { await loadCustomEnv(entries[0]); return; }
+  if (!models.length) {
+    const chosen = entries.filter(e => e.primary !== false);
+    // un HDRI solo: va al entorno
+    if (chosen.length === 1 && /\.(exr|hdr)$/i.test(chosen[0].name)) { await loadCustomEnv(chosen[0]); return; }
+    // sólo imágenes: texturas sobre el modelo abierto (sobre lo seleccionado, si hay algo seleccionado)
+    const imgs = chosen.filter(e => TEX_RE.test(e.name));
+    if (imgs.length) {
+      if (!M) { toast('Open a model first, or drop the image together with it', true); return; }
+      await applyImages(imgs, selected && selected !== M.object ? [selected] : null);
+      return;
+    }
+    toast(entries.some(e => extOf(e.name) === 'mtl') ? 'A .mtl needs its OBJ: drop them together' : 'No 3D model in those files', true);
+    return;
+  }
   const seq = ++loadSeq;
   const t0 = performance.now();
   busy('Opening ' + (label || entries.find(e => e.primary)?.name || entries[0].name) + '…', 0);
@@ -309,9 +323,76 @@ async function openEntries(entries, label) {
   document.body.classList.add('has-model');
   const title = r.main.name + ' — 3D Lite Fast';
   document.title = title; desktop.setTitle(title);
-  if (r.missing.length) toast('Textures not found: ' + r.missing.slice(0, 4).join(', ') + (r.missing.length > 4 ? '…' : ''), true);
+  // imágenes que vinieron con el modelo y ninguna textura pidió (un OBJ sin MTL, un STL, un FBX sin texturas):
+  // van sobre el modelo, como en 3D Camera Pin. Si el modelo ya tiene sus texturas, se avisa y no se pisan.
+  if (r.extraImages.length) {
+    const hasTextures = M.meshes.some(o => [].concat(o.userData.origMat).some(m => m?.map));
+    if (!hasTextures) {
+      const stemOf = (n) => n.toLowerCase().replace(/\.[^.]+$/, '');
+      const img = r.extraImages.find(e => stemOf(e.name) === stemOf(r.main.name)) || r.extraImages[0];
+      await applyImages([img], null, true);
+    } else toast('The model has its own textures: drop ' + r.extraImages.map(e => e.name).join(', ') + ' alone to put it on (on the selected object if one is selected)');
+  } else if (r.missing.length) toast('Textures not found: ' + r.missing.slice(0, 4).join(', ') + (r.missing.length > 4 ? '…' : '') + ' (drop them with the model, or drop an image on it)', true);
   // tiempo hasta el primer cuadro dibujado (no sólo leído)
   requestAnimationFrame(() => requestAnimationFrame(() => { if (M && M.info.name === r.main.name) { M.info.ms = performance.now() - t0; updateInfo(); } }));
+}
+
+// ---------- texturas soltadas sobre el modelo ----------
+// Como "Apply image" de 3D Camera Pin: la imagen va de color (map) sobre todo el modelo, o sobre los objetos
+// seleccionados. La GPU tiene un lado máximo (16384 en una RTX 4090): una imagen más grande se achica y se avisa.
+async function loadTextureEntry(entry, flip) {
+  const ext = extOf(entry.name), file = await entryBlob(entry);
+  let tex, note = '';
+  if (ext === 'tga' || ext === 'tif' || ext === 'tiff') {
+    const url = URL.createObjectURL(file);
+    try { tex = await (ext === 'tga' ? new TGALoader() : new TIFFLoader()).loadAsync(url); } finally { URL.revokeObjectURL(url); }
+    tex.flipY = flip;
+  } else {
+    const max = renderer.capabilities.maxTextureSize, o = { imageOrientation: flip ? 'flipY' : 'from-image' };
+    let bmp = await createImageBitmap(file, o);
+    if (bmp.width > max || bmp.height > max) {
+      const k = max / Math.max(bmp.width, bmp.height), w = Math.max(1, Math.floor(bmp.width * k)), h = Math.max(1, Math.floor(bmp.height * k));
+      note = `${entry.name} is ${bmp.width} × ${bmp.height}; this GPU takes up to ${max}, so it was reduced to ${w} × ${h}.`;
+      bmp.close(); bmp = await createImageBitmap(file, { ...o, resizeWidth: w, resizeHeight: h, resizeQuality: 'high' });
+    }
+    tex = new THREE.Texture(bmp); tex.flipY = false;
+  }
+  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.name = entry.name; tex.needsUpdate = true;
+  return { tex, note };
+}
+async function applyImages(images, targets, auto) {
+  if (!M) return;
+  const img = images[0];
+  // glTF guarda las UV con el origen arriba; OBJ, FBX, USD y el resto abajo
+  const flip = !['glb', 'gltf'].includes(M.info.ext);
+  let r;
+  try { r = await loadTextureEntry(img, flip); } catch (e) { console.error(e); toast('Could not read ' + img.name + ' as an image', true); return; }
+  const meshes = (targets ? targets.flatMap(t => { const a = []; t.traverse(o => { if (M.meshes.includes(o)) a.push(o); }); return a; }) : M.meshes).filter(o => o.isMesh);
+  if (!meshes.length) { toast('Nothing to put the texture on (a point cloud?)', true); return; }
+  const done = new Map();
+  const withMap = (m) => {
+    if (!m || !m.isMeshStandardMaterial) return m;
+    if (!done.has(m)) {
+      // sobre lo seleccionado se cambia una copia: el resto del modelo que comparte el material no se toca
+      const n = targets ? m.clone() : m;
+      if (n.map && n.map !== r.tex && targets) { /* la copia comparte la textura vieja: no se libera */ }
+      else if (n.map && n.map !== r.tex) n.map.dispose();
+      n.map = r.tex; n.color.setHex(0xffffff); n.vertexColors = false; n.needsUpdate = true;
+      done.set(m, n);
+    }
+    return done.get(m);
+  };
+  for (const o of meshes) {
+    const om = o.userData.origMat;
+    o.userData.origMat = Array.isArray(om) ? om.map(withMap) : withMap(om);
+  }
+  M.info.applied = [...new Set([...(targets ? M.info.applied || [] : []), img.name])];
+  M.info.materials = new Set(M.meshes.flatMap(o => [].concat(o.userData.origMat))).size;
+  if (prefs.mode !== 'lit') { prefs.mode = 'lit'; savePrefs(); }
+  applyMode(); updateInfo();
+  const where = targets ? (targets.length === 1 ? targets[0].name || 'the selection' : targets.length + ' objects') : 'the model';
+  toast((auto ? 'Texture: ' : 'Texture on ' + where + ': ') + img.name + (images.length > 1 ? ` (${images.length - 1} more image${images.length > 2 ? 's' : ''} not used)` : '') + (r.note ? ' · ' + r.note : ''), !!r.note);
 }
 
 // ---------- selección y árbol ----------
@@ -391,7 +472,8 @@ function updateInfo() {
     ['Meshes', fmt(i.meshes)], ['Triangles', fmt(i.tris)], ['Vertices', fmt(i.verts)], ['Materials', fmt(i.materials)],
     ['Dimensions', dims], ['Up axis', (M.upUsed || 'y').toUpperCase() + (prefs.up === 'auto' ? ' (auto)' : '')],
   ];
-  if (i.textures.length) rows.push(['Textures', i.textures.length + ' found']);
+  if (i.textures.length) rows.push(['Textures', i.textures.join(', ')]);
+  if (i.applied?.length) rows.push(['Applied', i.applied.join(', ')]);
   if (i.missing.length) rows.push(['Missing', i.missing.join(', '), 'bad']);
   if (selected && selected !== M.object) {
     const g = selected.geometry, n = g?.attributes.position?.count || 0;
@@ -513,6 +595,10 @@ function bindUI() {
   };
   input.onchange = () => { const fs = [...input.files]; input.value = ''; if (fs.length) openEntries(fs.map(f => entryFromFile(f))); };
   $('empty-open').onclick = () => $('open').click();
+  // Apply texture…: una imagen sobre el modelo o lo seleccionado
+  const texIn = $('tex-input');
+  $('apply-tex').onclick = () => { if (!M) { toast('Open a model first', true); return; } texIn.click(); };
+  texIn.onchange = () => { const fs = [...texIn.files]; texIn.value = ''; if (fs.length) applyImages(fs.map(f => entryFromFile(f)), selected && selected !== M.object ? [selected] : null); };
 
   // modos
   document.querySelectorAll('#modes button').forEach(b => b.onclick = () => { prefs.mode = b.dataset.mode; savePrefs(); applyMode(); });

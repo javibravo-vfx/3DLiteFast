@@ -48,7 +48,7 @@
     <div id="empty" class="empty">
       <div class="drop-art">⬡</div>
       <h1>Drop a 3D file or its folder</h1>
-      <p>OBJ with its MTL and textures · FBX · GLB / glTF · USD / USDA / USDC / USDZ · Alembic · PLY · STL · ZIP</p>
+      <p>Drop the model with its textures (the files together, the folder or the ZIP) · OBJ + MTL · FBX · GLB / glTF · USD / USDA / USDC / USDZ · Alembic · PLY · STL · ZIP</p>
       <button id="empty-open" class="btn primary">Open…</button>
     </div>
     <div id="busy" class="busy" hidden><span id="busy-t">Opening…</span><div class="bar"><i id="busy-bar"></i></div></div>
@@ -63,7 +63,7 @@
       <div id="tree" class="tree"></div>
     </div>
     <div class="card">
-      <div class="card-h">Info</div>
+      <div class="card-h">Info <button id="apply-tex" class="btn mini" title="Put an image on the model, or on the selected object (or drop the image on the view)">Apply texture…</button></div>
       <div id="info" class="info"></div>
     </div>
   </aside>
@@ -79,6 +79,7 @@
   <span id="tl-fps" class="muted"></span>
 </footer>
 
+<input id="tex-input" type="file" hidden accept=".png,.jpg,.jpeg,.tga,.tif,.tiff,.webp,.bmp,.gif">
 <input id="file-input" type="file" multiple hidden accept=".obj,.mtl,.fbx,.glb,.gltf,.bin,.usd,.usda,.usdc,.usdz,.abc,.ply,.stl,.zip,.png,.jpg,.jpeg,.tga,.tif,.tiff,.webp,.bmp,.exr,.hdr">
 <script type="module" src="js/main.js"></script>
 </body>

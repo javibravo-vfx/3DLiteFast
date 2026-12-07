@@ -68,7 +68,7 @@ body.has-model .empty { display: none; }
 #side { background: var(--panel); border-left: 1px solid var(--line-soft); display: flex; flex-direction: column; gap: 8px; padding: 8px; min-height: 0; }
 .card { background: var(--card); border-radius: 7px; padding: 8px; display: flex; flex-direction: column; min-height: 0; }
 .grow-card { flex: 1; }
-.card-h { font-weight: 600; color: var(--fg); margin-bottom: 6px; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; }
+.card-h { display: flex; align-items: center; justify-content: space-between; font-weight: 600; color: var(--fg); margin-bottom: 6px; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; }
 .tree { overflow: auto; flex: 1; min-height: 60px; }
 .tree .row { display: flex; align-items: center; gap: 5px; height: 22px; padding-right: 6px; border-radius: 4px; cursor: default; white-space: nowrap; }
 .tree .row:hover { background: #242424; }
@@ -93,3 +93,5 @@ body.has-model .empty { display: none; }
 #timeline input[type=range] { flex: 1; accent-color: var(--accent-hi); }
 .muted { color: var(--muted); white-space: nowrap; }
 ::-webkit-scrollbar { width: 9px; height: 9px; } ::-webkit-scrollbar-thumb { background: #414141; border-radius: 5px; } ::-webkit-scrollbar-track { background: transparent; }
+
+.btn.mini { font-size: 11px; padding: 2px 7px; text-transform: none; letter-spacing: 0; font-weight: 400; }

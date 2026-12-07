@@ -7,20 +7,26 @@ import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import { PLYLoader } from 'three/addons/loaders/PLYLoader.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+import { TGALoader } from 'three/addons/loaders/TGALoader.js';
+import { TIFFLoader } from 'three/addons/loaders/TIFFLoader.js';
+import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { unzipSync } from 'three/addons/libs/fflate.module.js';
 
 export const MODEL_EXT = ['glb', 'gltf', 'usdz', 'usdc', 'usda', 'usd', 'fbx', 'abc', 'obj', 'ply', 'stl'];
 export const MODEL_RE = new RegExp(`\\.(${MODEL_EXT.join('|')})$`, 'i');
-const IMG_RE = /\.(jpe?g|png|webp|bmp|gif|tga|tiff?|exr|hdr|ktx2)$/i;
+export const IMG_RE = /\.(jpe?g|png|webp|bmp|gif|tga|tiff?|exr|hdr|ktx2)$/i;
+// imágenes que pueden ir de textura sobre el modelo (EXR / HDR sueltos van al entorno)
+export const TEX_RE = /\.(jpe?g|png|webp|bmp|gif|tga|tiff?)$/i;
 
 const base = (p) => String(p).split(/[\\/]/).pop().trim().toLowerCase();
 const stem = (p) => base(p).replace(/\.[^.]+$/, '');
 export const extOf = (n) => (String(n).match(/\.([^.\\/]+)$/) || [])[1]?.toLowerCase() || '';
 
-// Una entrada: { name, path, size, file?: File, url?: string }. En el navegador trae el File; en la app de
-// escritorio, una URL del disco (protocolo asset de Tauri) que se lee sólo si hace falta.
-export function entryFromFile(f, path) { return { name: f.name, path: path || f.webkitRelativePath || f.name, size: f.size, file: f }; }
+// Una entrada: { name, path, size, file?: File, url?: string, primary }. En el navegador trae el File; en la app de
+// escritorio, una URL del disco (protocolo asset de Tauri) que se lee sólo si hace falta. primary: el archivo lo
+// eligió la persona (soltado o seleccionado), no vino de una carpeta, un ZIP o de al lado del modelo.
+export function entryFromFile(f, path, primary = true) { return { name: f.name, path: path || f.webkitRelativePath || f.name, size: f.size, file: f, primary }; }
 export async function entryBlob(e) {
   if (e.file) return e.file;
   const r = await fetch(e.url);
@@ -51,7 +57,7 @@ export async function entriesFromDrop(dt) {
   if (!items.some(en => en.isDirectory)) return [...dt.files].map(f => entryFromFile(f));
   const out = [];
   const walk = async (en, path) => {
-    if (en.isFile) { const f = await new Promise((res, rej) => en.file(res, rej)); out.push(entryFromFile(f, path + f.name)); return; }
+    if (en.isFile) { const f = await new Promise((res, rej) => en.file(res, rej)); out.push(entryFromFile(f, path + f.name, !path)); return; }
     const rd = en.createReader();
     for (;;) {
       const batch = await new Promise((res, rej) => rd.readEntries(res, rej));
@@ -71,9 +77,11 @@ export function pickMain(entries) {
   return (prim.length ? prim : models).sort((a, b) => MODEL_EXT.indexOf(extOf(a.name)) - MODEL_EXT.indexOf(extOf(b.name)))[0] || null;
 }
 
-// LoadingManager que encuentra texturas y .bin por nombre entre las entradas
-function makeManager(entries, mainName) {
-  const urls = new Map(), used = new Set(), missing = new Set();
+// LoadingManager que encuentra texturas y .bin por nombre entre las entradas. Como en 3D Camera Pin: el archivo
+// con ese nombre; si no está, uno con el mismo nombre y otra extensión (wood.tga → wood.png); si no, la única
+// imagen que vino, o la que se llama como el modelo o su .mtl.
+function makeManager(entries, mainName, mtlName) {
+  const urls = new Map(), used = new Set(), usedEntries = new Set(), missing = new Set();
   const urlOf = (e) => { if (e.url) return e.url; if (!urls.has(e)) urls.set(e, URL.createObjectURL(e.file)); return urls.get(e); };
   const imgs = entries.filter(e => IMG_RE.test(e.name)), others = entries.filter(e => !IMG_RE.test(e.name));
   const m = new THREE.LoadingManager();
@@ -83,13 +91,20 @@ function makeManager(entries, mainName) {
     const b = base(u.replace(/^.*?:\/\/[^/]*\//, ''));
     const isImg = IMG_RE.test(b);
     let e = entries.find(x => base(x.name) === b) || (isImg ? imgs : others).find(x => stem(x.name) === stem(b));
-    if (!e && isImg && imgs.length === 1) e = imgs[0];
-    if (e) { used.add(e.name); return urlOf(e); }
+    if (!e && isImg) {
+      const cand = imgs.filter(x => TEX_RE.test(x.name));
+      e = cand.length === 1 ? cand[0] : cand.find(x => stem(x.name) === stem(mainName) || (mtlName && stem(x.name) === stem(mtlName)));
+    }
+    if (e) { used.add(e.name); usedEntries.add(e); return urlOf(e); }
     missing.add(b);
     return isImg ? 'data:image/gif;base64,R0lGODlhAQABAAAAACw=' : url;
   });
+  // formatos de textura que el navegador no decodifica solo (se eligen por la extensión pedida, antes de la URL)
+  m.addHandler(/\.tga$/i, new TGALoader(m));
+  m.addHandler(/\.tiff?$/i, new TIFFLoader(m));
+  m.addHandler(/\.exr$/i, new EXRLoader(m));
   m.dispose = () => urls.forEach(u => URL.revokeObjectURL(u));
-  return { m, used, missing };
+  return { m, used, usedEntries, missing };
 }
 
 let objWorker = null;
@@ -138,7 +153,8 @@ export async function loadModel(entries, { onProgress, onPhase } = {}) {
     throw new Error('No 3D model in those files');
   }
   const ext = extOf(main.name);
-  const mg = makeManager(entries, main.name);
+  const mtlEntries = entries.filter(e => extOf(e.name) === 'mtl');
+  const mg = makeManager(entries, main.name, ext === 'obj' && mtlEntries.length === 1 ? mtlEntries[0].name : '');
   let object = null, clips = [], abc = null, upHint = null;
   const buf = async () => (await entryBlob(main)).arrayBuffer();
   onPhase?.('Reading ' + main.name);
@@ -234,7 +250,9 @@ export async function loadModel(entries, { onProgress, onPhase } = {}) {
 
   const missing = [...mg.missing].filter(x => IMG_RE.test(x));
   const textures = [...mg.used].filter(x => IMG_RE.test(x));
-  return { object, clips, abc, upHint, ext, main, missing, textures, manager: mg.m, dispose: mg.m.dispose };
+  // imágenes elegidas con el modelo que ninguna textura usó: van sobre el modelo (como en 3D Camera Pin)
+  const extraImages = entries.filter(e => e.primary && TEX_RE.test(e.name) && !mg.usedEntries.has(e));
+  return { object, clips, abc, upHint, ext, main, missing, textures, extraImages, manager: mg.m, dispose: mg.m.dispose };
 }
 
 // un PLY con caras guarda el índice; sin índice ni normales es una nube de puntos

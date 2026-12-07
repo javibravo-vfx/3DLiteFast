@@ -58,7 +58,8 @@ fn walk(dir: &Path, depth: u32, side_only: bool, skip: &Path, out: &mut Vec<File
                 subdirs.push(p);
             }
         } else if p != skip && (!side_only || SIDE_EXT.contains(&ext_of(&p).as_str())) {
-            if let Some(f) = entry(&p, !side_only) {
+            // lo que sale de una carpeta o de al lado del modelo no lo eligió la persona: primary = false
+            if let Some(f) = entry(&p, false) {
                 out.push(f);
             }
         }

@@ -1,5 +1,5 @@
 # 3D Lite Fast
-> v0.2.0 · fast, read-only 3D model viewer · Windows (portable exe) and any browser
+> v0.2.1 · fast, read-only 3D model viewer · Windows (portable exe) and any browser
 
 Companion to Photo Lite Fast and VFX Explorer: double-click or drop a model and it is on screen, lit by an HDRI, in about the time it takes to read the file. It never writes the files it opens.
 
@@ -16,6 +16,13 @@ It is a web app (three.js r187, no build step, everything in `web/`) inside a sm
 | **PLY / STL** | Meshes, vertex colors; a PLY without faces is shown as a point cloud. |
 | **ZIP** | A model with its textures as downloaded (Sketchfab etc.). |
 | **EXR / HDR** dropped alone | Becomes the environment light. |
+
+### Model and textures together (as in 3D Camera Pin)
+Drop or select **the model and its images at the same time** (or its folder, or its ZIP):
+- Each texture the model asks for is found by **file name**; if it is not there, one with the same name and another extension (`wood.tga` → `wood.png`); if not, the only image that came, or the one named like the model or its `.mtl`.
+- Images that **no material asked for** (an OBJ without MTL, an STL, a model without textures) go on the whole model as its color.
+- **Drop an image alone** on an open model to put it on: on the **selected object** if something is selected, otherwise on the whole model. Also **Apply texture…** in the Info panel.
+- PNG, JPG, WebP, BMP, GIF, **TGA** and **TIFF**. An image bigger than the GPU takes (16384 px on an RTX 4090) is reduced, with a note.
 
 Textures are found by **file name**: paths of another machine (`C:\Users\someone\textures\wood.png`) resolve to the file next to the model or in a subfolder (`textures/`, `maps/`…). In the desktop app this happens by itself when you open just the model; in the browser drop the folder, the ZIP or the files together.
 

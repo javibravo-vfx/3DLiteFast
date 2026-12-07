@@ -1,0 +1,43 @@
+name: Capture README screenshots
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/readme-screenshots.yml'
+      - 'scripts/capture_readme.py'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  capture:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Capture the actual viewer in Edge
+        run: |
+          python -m pip install playwright Pillow
+          python scripts/capture_readme.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: actual-readme-screenshots
+          path: docs/screenshots/*.jpg
+          if-no-files-found: error
+      - name: Publish screenshots
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/screenshots/3d-viewer.jpg docs/screenshots/lookdev-turntable.jpg
+          git diff --cached --quiet && exit 0
+          git commit -m "docs: capture real 3D Lite Fast viewer and turntable"
+          git pull --rebase origin main
+          git push origin HEAD:main

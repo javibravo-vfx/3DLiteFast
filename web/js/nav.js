@@ -127,7 +127,7 @@ export function attachNavigation(el, rig, { getProfile, onChange, onClick }) {
     if (document.pointerLockElement === el) { dx = e.movementX; dy = e.movementY; }
     else { dx = e.clientX - last.x; dy = e.clientY - last.y; last = { x: e.clientX, y: e.clientY }; }
     if (drag === 'fly' && document.pointerLockElement !== el && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) {
-      el.requestPointerLock?.();
+      try { const r = el.requestPointerLock?.(); r?.catch?.(() => {}); } catch { /* sin pointer lock: sigue sin capturar */ }
     }
     if (drag === 'orbit') rig.orbit(dx, dy);
     else if (drag === 'pan') rig.pan(dx, dy, el.clientHeight, rig.camera.fov);

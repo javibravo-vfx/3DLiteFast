@@ -23,6 +23,7 @@ def main():
     models.mkdir(exist_ok=True)
     for name in MODELS:
         urlretrieve(f'{BASE}{name}/glTF-Binary/{name}.glb', models / f'{name}.glb')
+    ThreadingHTTPServer.request_queue_size = 100
     http = ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=ROOT / 'web'))
     Thread(target=http.serve_forever, daemon=True).start()
     try:
@@ -31,19 +32,21 @@ def main():
                 '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
                 '--disable-background-timer-throttling',
             ])
+            page = browser.new_page(viewport={'width': 1600, 'height': 900}, device_scale_factor=1)
+            page.set_default_timeout(60000)
+            page.on('pageerror', lambda e: print('Page error:', e, flush=True))
+            page.on('requestfailed', lambda r: print('Request failed:', r.url, r.failure, flush=True))
+            page.on('console', lambda m: print('Console error:', m.text, flush=True) if m.type == 'error' else None)
+            page.add_init_script("""localStorage.setItem('3dlitefast.prefs2', JSON.stringify({
+               blackBg:true,bgMode:'gradient',hdri:'studio',hdri4k:false,grid:false,
+               hq:true,autoUpdate:false,view:'aces709',lookdev:false
+            }));""")
+            page.goto(f'http://127.0.0.1:{http.server_port}/', wait_until='domcontentloaded')
+            expect(page.locator('#frame > canvas:not(#burncv)').first).to_be_visible(timeout=60000)
             for name, shot, turntable in (
                 ('AntiqueCamera', '3d-viewer', False),
                 ('ToyCar', 'lookdev-turntable', True),
             ):
-                page = browser.new_page(viewport={'width': 1600, 'height': 900}, device_scale_factor=1)
-                page.set_default_timeout(120000)
-                page.on('pageerror', lambda e: print('Page error:', e, flush=True))
-                page.add_init_script("""localStorage.setItem('3dlitefast.prefs2', JSON.stringify({
-                   blackBg:true,bgMode:'gradient',hdri:'studio',hdri4k:false,grid:false,
-                   hq:true,autoUpdate:false,view:'aces709',lookdev:false
-                }));""")
-                page.goto(f'http://127.0.0.1:{http.server_port}/', wait_until='domcontentloaded')
-                expect(page.locator('#frame > canvas').first).to_be_visible(timeout=120000)
                 page.locator('#file-input').set_input_files(str(models / f'{name}.glb'))
                 expect(page.locator('#fname')).to_have_text(f'{name}.glb', timeout=120000)
                 if turntable:
@@ -57,7 +60,7 @@ def main():
                     if min(img.size) < 800 or max(ImageStat.Stat(img).stddev) < 12:
                         raise RuntimeError('Screenshot blank or too small')
                 print('Captured', name, shot, page.locator('#stats').inner_text(), flush=True)
-                page.close()
+            page.close()
             browser.close()
     finally:
         http.shutdown()

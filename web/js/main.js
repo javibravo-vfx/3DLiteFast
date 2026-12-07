@@ -11,7 +11,7 @@ import { createLookdev, LK_DEF, LK_RESET, LK_HDRIS, LK_FILMS, LK_FIELDS, LK_N, L
 import { enhanceNumbers, fpsMenu } from './numbers.js';
 import { logo, logoSet, logoReset, logoSave, onLogo, logoIsDefault } from './logo.js';
 
-export const VERSION = '0.5.1';
+export const VERSION = '0.5.2';
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 const fmtBytes = (b) => b > 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b > 1e6 ? (b / 1e6).toFixed(1) + ' MB' : (b / 1e3).toFixed(0) + ' KB';
@@ -26,6 +26,8 @@ if (!Array.isArray(P.lights)) P.lights = [];
 if (!R3_VIEWS.some(v => v[0] === P.view)) P.view = LK_DEF.view;
 if (P.hdri === 'user') P.hdri = 'studio';
 if (!P.blackBg) { P.bgMode = 'color'; P.bg = '#000000'; P.blackBg = true; }
+if (P.env === 'colors') P.env = 'phys';
+if (P.hdri4k === undefined) P.hdri4k = true;
 const savePrefs = () => { try { localStorage.setItem(PREF_KEY, JSON.stringify(P)); } catch { /* sin storage */ } };
 
 // ---------- renderer y escena ----------
@@ -108,8 +110,6 @@ function displayMaterial(mesh, mode) {
 function applyMode() {
   if (M) for (const o of M.meshes) o.material = displayMaterial(o, P.mode);
   document.querySelectorAll('#shade button').forEach(b => b.classList.toggle('on', b.dataset.mode === P.mode));
-  $('viewxf').disabled = P.mode === 'flat';
-  $('viewxf').title = P.mode === 'flat' ? 'Flat shows the colors as they are (sRGB, no tone map)' : 'Viewer: how the render goes to the screen';
   ld?.materialsChanged();
   redraw();
 }
@@ -421,7 +421,7 @@ const animating = () => !!(T && T.playing) || !!M?.abc?.isBuilding;
 const ld = createLookdev({
   renderer, scene, camera, rig, P, save: savePrefs, toast,
   el: { box: view, frame: frameEl, canvas, burn: $('burncv'), ov: $('ov'), mpop: $('mpop'), md: $('md'), pxa: $('pxa'), pxt: $('px-t'), pxn: $('px-n'), prog: $('prog'), progT: $('prog-t'), progB: $('prog-b') },
-  model: () => M, isLookdev: () => P.lookdev, viewOverride: () => (P.mode === 'flat' ? 'srgb' : null),
+  model: () => M, isLookdev: () => P.lookdev, viewOverride: () => null,
   redraw, animating, helpers: () => [grid, selBox].filter(Boolean), busy: (t) => busy(t || ''),
   onStatus: (t) => { $('lk-st').textContent = t; statusLine = t; },
   onFrame: (f) => turnUI(f), onFree: (free) => { $('back').hidden = !free; frameEl.classList.toggle('free', !!free); hint(); },
@@ -429,6 +429,13 @@ const ld = createLookdev({
   onGpu: () => { const s = ld.ptState(); $('gpux').disabled = !s.tracer && !s.built; },
   onEnv: () => { $('env-st').textContent = ld.envName(); },
   saveFile: desktop.available ? (blob, name) => desktop.saveFile(blob, name) : null,
+  // el HDRI de 4K: en la app, de la caché (lo baja la primera vez); en el navegador, directo de Poly Haven
+  hdri4k: (slug, size) => {
+    if (!P.hdri4k) return Promise.resolve(null);
+    if (!desktop.available) return Promise.resolve(`https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/4k/${slug}_4k.hdr`);
+    let shown = -1;
+    return desktop.hdri4k(slug, size, (got, n) => { const p = Math.floor(got / n * 10) * 10; if (p !== shown) { shown = p; toast(`Downloading the 4K HDRI… ${p}%`); } });
+  },
 });
 let statusLine = '';
 
@@ -498,7 +505,7 @@ function buildPanel() {
       <p class="note">The shadow catcher is a contact shadow in Raster (plus the shadows of the lights), and in Path trace an 18% grey floor with the real shadows.</p>
       ${resetBtn('model')}`),
     sec('env', 'Environment', `
-      <div class="seg" id="envseg"><button data-env="hdri" title="An HDRI: the library or one of yours">HDRI</button><button data-env="colors" title="A plain sky light from two colors: the sky above and the ground below">Sky colors</button><button data-env="phys" title="A physical sky (Preetham) with its sun">Physical sky</button></div>
+      <div class="seg" id="envseg"><button data-env="hdri" title="An HDRI: the library or one of yours">HDRI</button><button data-env="phys" title="A physical sky (Preetham) with its sun">Physical sky</button></div>
       <div id="env-hdri">
         <div class="row"><label for="hdri">HDRI</label><select id="hdri">${opt(LK_HDRIS)}<option value="user" disabled>Your HDRI</option></select></div>
         <div class="row"><span>Your HDRI</span><span><button class="btn sm" id="hdr-load">Load .hdr / .exr</button></span></div>
@@ -507,7 +514,6 @@ function buildPanel() {
       </div>
       <div id="env-sky">
         <div class="row"><label for="skyint">Sky light</label>${num('skyint', 0.05, 0, 20)}</div>
-        <div class="row" id="env-colors"><label>Sky / ground</label><span><input id="skycol" type="color"> <input id="gndcol" type="color"></span></div>
         <div id="env-phys">
           <div class="row"><label for="sunaz">Sun direction</label>${num('sunaz', 1, -360, 360, '°')}</div>
           <div class="row"><label for="sunel">Sun height</label>${num('sunel', 0.5, -10, 90, '°')}</div>
@@ -521,7 +527,7 @@ function buildPanel() {
       <div class="row" id="bgc-row"><label for="bgc">Background color</label><input id="bgc" type="color"></div>
       <div class="row"><label for="blur" title="Blur of the environment behind the model (Raster)">Blur</label>${num('blur', 0.05, 0, 1)}</div>
       <div class="row"><label for="ev">Exposure</label>${num('ev', 0.1, -10, 10, 'EV')}</div>
-      <p class="note">Raster lights in ACEScg and Path trace in linear Rec.709; the Viewer takes it to the screen. HDRIs: <a href="https://polyhaven.com/hdris" target="_blank" rel="noopener">Poly Haven</a> (CC0), 512 px, for the light; load one of yours for a sharp background.</p>
+      <p class="note">Raster lights in ACEScg and Path trace in linear Rec.709; the Viewer takes it to the screen. HDRIs: <a href="https://polyhaven.com/hdris" target="_blank" rel="noopener">Poly Haven</a> (CC0). The app has them small for the light; the first time you pick one it downloads the 4K original for the background and keeps it (gear menu: 4K HDRIs).</p>
       ${resetBtn('env')}`),
     sec('lights', 'Lights', `
       <div class="llist" id="llist"></div>
@@ -603,11 +609,11 @@ function syncUI() {
     ['bars', 'bars'], ['start', 'start'], ['offx', 'offX'], ['offy', 'offY'], ['offz', 'offZ'], ['project', 'project'], ['artist', 'artist']]) setVal(id, P[k]);
   for (const [id, k] of [['up', 'up'], ['yaw', 'yaw'], ['units', 'units'], ['cs', 'cs'], ['bgmode', 'bgMode'], ['dir', 'dir'], ['text', 'text'], ['font', 'font'], ['align', 'align'], ['talign', 'talign'], ['pbsize', 'pbSize'], ['pbq', 'pbQ'], ['viewxf', 'view'], ['nav', 'profile']]) setVal(id, String(P[k]));
   for (const [id, k] of [['ground', 'ground'], ['shadow', 'shadow'], ['dn', 'dn'], ['chrome', 'chrome'], ['grey', 'grey'], ['chart', 'chart'], ['burn', 'burn'], ['logo-on', 'logo']]) setVal(id, P[k]);
-  setVal('aa', String(P.aa)); setVal('skycol', P.skyCol); setVal('gndcol', P.gndCol); setVal('bgc', P.bg);
-  const hv = P.hdri === 'user' && !ld.L.userHdri ? 'studio' : P.hdri; setVal('hdri', hv); setVal('hdri-q', P.env === 'hdri' ? hv : '');
+  setVal('aa', String(P.aa)); setVal('bgc', P.bg);
+  const hv = P.hdri === 'user' && !ld.L.userHdri ? 'studio' : P.hdri; setVal('hdri', hv); setVal('hdri-q', P.env === 'phys' ? 'phys' : P.env === 'hdri' ? hv : '');
   setVal('filmp', LK_FILMS.some(f => f[0] === +P.film) ? String(+P.film) : 'custom');
   document.querySelectorAll('#envseg button').forEach(b => b.classList.toggle('on', b.dataset.env === P.env));
-  $('env-hdri').hidden = P.env !== 'hdri'; $('env-sky').hidden = P.env === 'hdri'; $('env-colors').hidden = P.env !== 'colors'; $('env-phys').hidden = P.env !== 'phys';
+  $('env-hdri').hidden = P.env !== 'hdri'; $('env-sky').hidden = P.env === 'hdri'; $('env-phys').hidden = P.env !== 'phys';
   $('bgc-row').hidden = P.bgMode !== 'color';
   document.querySelectorAll('#fields input').forEach(i => { i.checked = !!P.fields[i.dataset.k]; });
   $('e-raster').classList.toggle('on', P.engine === 'raster'); $('e-pt').classList.toggle('on', P.engine === 'pt');
@@ -630,7 +636,7 @@ function pills() {
   pr('turntable', P.lookdev); pr('c-show', P.bgMode === 'hdri'); pr('c-grid', P.grid); pr('c-shadow', P.shadow); pr('c-ground', P.ground);
   pr('c-hq', P.hq); pr('c-dn', P.dn); pr('c-refs', P.refsOn !== false); pr('c-burn', P.burn); pr('c-logo', P.logo);
   $('c-hq').hidden = P.engine === 'pt'; $('c-dn').hidden = P.engine !== 'pt'; $('c-grid').hidden = !!P.lookdev;
-  $('m-hq').checked = !!P.hq; $('m-grid').checked = !!P.grid; $('m-panel').checked = !!P.panel;
+  $('m-4k').checked = !!P.hdri4k; $('m-hq').checked = !!P.hq; $('m-grid').checked = !!P.grid; $('m-panel').checked = !!P.panel;
 }
 function turnUI(f) {
   $('p-f').value = f; $('p-n').textContent = ld.fno(f); $('p-end').textContent = ld.fno(LK_N);
@@ -661,6 +667,15 @@ function changed(kind) {
   if (kind === 'env') { ld.env(); if (P.engine === 'pt') ld.ptRebuild(); ld.dirty(); }
   else if (kind === 'envbuild') ld.envBuild();
   else if (kind === 'place') { ld.place(); layoutGrid(); if (!P.lookdev) frameAll(); updateInfo(); }
+  // Ground y Offset sólo mueven el modelo: la cámara lo acompaña, sin re-encuadrar (ni alejarse)
+  else if (kind === 'move') {
+    const b0 = M?.bounds?.getCenter(new THREE.Vector3());
+    ld.place(); layoutGrid();
+    const b1 = M?.bounds?.getCenter(new THREE.Vector3());
+    if (b0 && b1 && (!P.lookdev || ld.isFree())) { for (let i = 0; i < 3; i++) rig.center[i] += b1.getComponent(i) - b0.getComponent(i); }
+    ld.camApply(); ld.moved();
+    updateInfo(); redraw();
+  }
   else if (kind === 'cam') { ld.camApply(); ld.moved(); }
   else if (kind === 'refs') { ld.refsPlace(); ld.shadowVis(); ld.dirty(); }
   else if (kind === 'pt') { const t = ld.L.tracer; if (t) { t.bounces = P.bounces; t.reset(); } ld.dirty(); }
@@ -674,7 +689,7 @@ function bindPanel() {
   bindNum('spp', 'spp', 'pt', 1, 100000); bindNum('bounces', 'bounces', 'pt', 1, 30);
   for (const p of ['', 'v-']) { bindNum(p + 'lens', 'lens', 'cam', 4, 600); bindNum(p + 'film', 'film', 'cam', 4, 80); bindNum(p + 'elev', 'elev', 'cam', -30, 80); bindNum(p + 'fill', 'fill', 'cam', 0.3, 2); }
   bindNum('bars', 'bars', 'burn', 0, 1);
-  for (const a of ['x', 'y', 'z']) bindNum('off' + a, 'off' + a.toUpperCase(), 'place', -1000, 1000);
+  for (const a of ['x', 'y', 'z']) bindNum('off' + a, 'off' + a.toUpperCase(), 'move', -1000, 1000);
   $('start').addEventListener('change', () => { const v = Math.round(+$('start').value); P.start = Number.isFinite(v) ? Math.max(0, Math.min(999999, v)) : LK_DEF.start; changed('burn'); });
   $('p-fps').addEventListener('change', () => { const v = +$('p-fps').value; P.fps = Number.isFinite(v) && v >= 1 && v <= 240 ? +v.toFixed(3) : LK_DEF.fps; changed('burn'); });
   const bindSel = (id, k, kind) => $(id).addEventListener('change', () => { P[k] = $(id).value; changed(kind); });
@@ -684,16 +699,15 @@ function bindPanel() {
   $('aa').addEventListener('change', () => { P.aa = +$('aa').value || 1; changed('view'); });
   $('filmp').addEventListener('change', () => { if ($('filmp').value !== 'custom') { P.film = +$('filmp').value; changed('cam'); } });
   const bindChk = (id, k, kind) => $(id).addEventListener('change', () => { P[k] = $(id).checked; changed(kind); });
-  bindChk('ground', 'ground', 'place'); bindChk('shadow', 'shadow', 'refs'); bindChk('dn', 'dn', 'pt');
+  bindChk('ground', 'ground', 'move'); bindChk('shadow', 'shadow', 'refs'); bindChk('dn', 'dn', 'pt');
   bindChk('chrome', 'chrome', 'refs'); bindChk('grey', 'grey', 'refs'); bindChk('chart', 'chart', 'refs'); bindChk('burn', 'burn', 'refs'); bindChk('logo-on', 'logo', 'burn');
   $('bgc').addEventListener('input', () => { P.bg = $('bgc').value; changed('env'); });
-  for (const [id, k] of [['skycol', 'skyCol'], ['gndcol', 'gndCol']]) $(id).addEventListener('input', () => { P[k] = $(id).value; changed('envbuild'); });
   document.querySelectorAll('#envseg button').forEach(b => b.onclick = () => { P.env = b.dataset.env; changed('envbuild'); });
   for (const id of ['project', 'artist']) $(id).addEventListener('input', () => { P[id] = $(id).value.slice(0, 60); savePrefs(); ld.dirty(); });
   $('fields').addEventListener('change', e => { const k = e.target.dataset.k; if (k) { P.fields[k] = e.target.checked; savePrefs(); ld.refsPlace(); ld.dirty(); } });
   const pickHdri = (v) => { if (!v) return; P.hdri = v; P.env = 'hdri'; savePrefs(); syncUI(); ld.loadHdri(v).catch(e => toast('Could not load the HDRI: ' + e.message, true)); };
   $('hdri').addEventListener('change', () => pickHdri($('hdri').value));
-  $('hdri-q').addEventListener('change', () => pickHdri($('hdri-q').value));
+  $('hdri-q').addEventListener('change', () => { const v = $('hdri-q').value; if (v === 'phys') { P.env = 'phys'; changed('envbuild'); } else pickHdri(v); });
   $('hdr-load').onclick = () => $('hdr-input').click();
   $('hdr-input').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) await loadUserHdri(f); };
   // luces
@@ -785,7 +799,7 @@ function bindUI() {
   $('ev-r').addEventListener('input', () => { P.ev = +$('ev-r').value; $('ev-n').textContent = (P.ev >= 0 ? '+' : '') + P.ev.toFixed(1); setVal('ev', P.ev); savePrefs(); ld.dirty(); });
   $('ev-r').addEventListener('dblclick', () => { P.ev = 0; changed('view'); });
   $('viewxf').innerHTML = R3_VIEWS.map(([v, n]) => `<option value="${v}">${n}</option>`).join('');
-  $('hdri-q').innerHTML = `<option value="" disabled>${'—'}</option>` + LK_HDRIS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('') + '<option value="user" disabled>Your HDRI</option>';
+  $('hdri-q').innerHTML = `<option value="" disabled>${'—'}</option>` + LK_HDRIS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('') + '<option value="user" disabled>Your HDRI</option><option disabled>──────────</option><option value="phys">Physical sky</option>';
   $('nav').innerHTML = PROFILES.map(p => `<option value="${p}">${PROFILE_NAMES[p]}</option>`).join('');
   $('nav').onchange = () => { P.profile = $('nav').value; savePrefs(); hint(); view.focus(); };
   const toggleGrid = () => { P.grid = !P.grid; savePrefs(); applyGrid(); };
@@ -796,12 +810,13 @@ function bindUI() {
   $('gpux').onclick = () => ld.gpuClear();
   const toggleHq = () => { P.hq = !P.hq; savePrefs(); syncUI(); ld.dirty(); };
   $('c-hq').onclick = toggleHq; $('m-hq').onchange = toggleHq;
+  $('m-4k').onchange = () => { P.hdri4k = $('m-4k').checked; savePrefs(); if (P.env === 'hdri' && P.hdri !== 'user') ld.loadHdri(P.hdri).catch(() => {}); };
   $('still-top').onclick = () => ld.still();
   $('back').onclick = () => ld.back();
   // las pastillas: las mismas opciones que el panel
   $('c-show').onclick = () => { if (P.bgMode === 'hdri') P.bgMode = P.bgPrev || 'color'; else { P.bgPrev = P.bgMode; P.bgMode = 'hdri'; } changed('env'); };
   $('c-shadow').onclick = () => { P.shadow = !P.shadow; changed('refs'); };
-  $('c-ground').onclick = () => { P.ground = !P.ground; changed('place'); };
+  $('c-ground').onclick = () => { P.ground = !P.ground; changed('move'); };
   $('c-dn').onclick = () => { P.dn = !P.dn; changed('pt'); };
   $('c-refs').onclick = () => { P.refsOn = P.refsOn === false; changed('refs'); };
   $('c-burn').onclick = () => { P.burn = !P.burn; changed('refs'); };

@@ -3,6 +3,7 @@
 // hay al lado del modelo (texturas, .mtl, .bin). La app los lee del disco por el protocolo asset. Nunca escribe.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod hdri;
 mod update;
 
 use serde::Serialize;
@@ -130,6 +131,11 @@ async fn check_update(pretend: tauri::State<'_, Pretend>) -> Result<Option<updat
 }
 
 #[tauri::command]
+async fn hdri_4k(app: tauri::AppHandle, slug: String, size: u64) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || hdri::fetch(&app, &slug, size)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn apply_update(app: tauri::AppHandle, url: String, size: u64, digest: Option<String>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || update::apply(&app, &url, size, digest)).await.map_err(|e| e.to_string())?
 }
@@ -212,7 +218,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(LaunchPaths(Mutex::new(args)))
         .manage(Pretend(pretend))
-        .invoke_handler(tauri::generate_handler![launch_paths, list_files, pick_files, app_info, check_update, apply_update, save_file])
+        .invoke_handler(tauri::generate_handler![launch_paths, list_files, pick_files, app_info, check_update, apply_update, save_file, hdri_4k])
         .run(tauri::generate_context!())
         .expect("error while running 3D Lite Fast");
 }

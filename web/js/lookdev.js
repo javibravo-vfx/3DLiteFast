@@ -1,6 +1,6 @@
 // El Lookdev de 3D Camera Pin (edition/lookdev.js) integrado en el visor de 3D Lite Fast.
 // Siempre: el render en ACEScg con su Viewer (ACES 1.0 · Rec.709 / sRGB, Rec.709, sRGB, Raw), Max quality cuando la vista
-// está quieta, el entorno (un HDRI, Sky colors o Physical sky con su sol), las luces (área, spot, point, direccional) con
+// está quieta, el entorno (un HDRI o el Physical sky con su sol), las luces (área, spot, point, direccional) con
 // la herramienta Light, Path trace (three-gpu-pathtracer), Measure, Pixel analyzer y la sombra de contacto.
 // En modo Lookdev: el cuadro 16:9, la cámara del turntable (moverse la deja libre; Back to camera vuelve), las
 // referencias (chrome, gris 18 %, ColorChecker), el burn-in, el logo, Still PNG y el Playblast a MP4.
@@ -19,6 +19,15 @@ import { logoReady, logoBox, logoDraw } from './logo.js';
 // ---------- constantes ----------
 export const LK_OBJ = 120, LK_LIGHT = 120, LK_N = LK_OBJ + LK_LIGHT; // cuadros 1–120: el modelo; 121–240: la luz
 export const LK_ASPECT = 16 / 9;
+// los originales de 4K en Poly Haven (slug, tamaño del .hdr): mismos HDRIs que los chicos de la app
+const HDRI_4K = {
+  apartment: ['lebombo', 24355962], bridge: ['adams_place_bridge', 26201311], city: ['potsdamer_platz', 23871153],
+  dawn: ['kiara_1_dawn', 25413182], esplanade: ['royal_esplanade', 25175328], forest: ['forest_slope', 29764886],
+  hall: ['dancing_hall', 26422417], lab: ['vintage_measuring_lab', 25823388], lobby: ['st_fagans_interior', 24206466],
+  night: ['dikhololo_night', 28440057], park: ['rooitou_park', 26755875], sky: ['kloofendal_48d_partly_cloudy_puresky', 20674857],
+  studio: ['studio_small_03', 26056941], sunrise: ['spruit_sunrise', 23830974], sunset: ['venice_sunrise', 24171324],
+  venice: ['venice_dawn_1', 22710464], warehouse: ['empty_warehouse_01', 25713024], workshop: ['industrial_workshop_foundry', 25896818],
+};
 export const LK_HDRIS = [['studio', 'Studio'], ['apartment', 'Apartment'], ['lobby', 'Lobby'], ['hall', 'Hall'], ['lab', 'Lab'], ['warehouse', 'Warehouse'], ['workshop', 'Workshop'],
   ['city', 'City'], ['bridge', 'Bridge'], ['esplanade', 'Esplanade'], ['venice', 'Venice'], ['park', 'Park'], ['forest', 'Forest'], ['sky', 'Sky'],
   ['dawn', 'Dawn'], ['sunrise', 'Sunrise'], ['sunset', 'Sunset'], ['night', 'Night']];
@@ -178,7 +187,7 @@ export function createLookdev(ctx) {
   const vfov = () => 2 * Math.atan(((+P.film || 36) / LK_ASPECT) / 2 / P.lens) * 180 / Math.PI;
   const logoOn = () => !!P.logo && logoReady();
 
-  // ---------- entorno: un HDRI, Sky colors o Physical sky ----------
+  // ---------- entorno: un HDRI o el Physical sky ----------
   // Todo termina en un equirectangular en lineal Rec.709 (L.hdriTex: el path tracer) y su copia en ACEScg (L.hdriWs y
   // L.envMap, su PMREM: Raster). El HDRI guarda su archivo (L.hdriRaw) para cambiarle el espacio de color.
   const f32 = (tex) => {
@@ -188,16 +197,37 @@ export function createLookdev(ctx) {
     for (let i = 0; i < n; i++) { const o = i * 4; out[o] = rd(i * ch); out[o + 1] = rd(i * ch + 1); out[o + 2] = rd(i * ch + 2); out[o + 3] = 1; }
     return { w: im.width, h: im.height, data: out, flipY: !!tex.flipY };
   };
+  // el chico de la app al instante (la luz), y atrás el de 4K (el fondo nítido) cuando está
   async function loadHdri(name) {
-    if (name === 'user' && L.userHdri) { L.hdriRaw = L.userHdri.raw; L.hdriName = L.userHdri.name; }
+    const tok = L.hdriTok = (L.hdriTok || 0) + 1;
+    if (name === 'user' && L.userHdri) { L.hdriRaw = L.userHdri.raw; L.hdriName = L.userHdri.name; envBuild(); return; }
+    const n = LK_HDRIS.some(h => h[0] === name) ? name : 'studio';
+    if (!P.hdri4k) L.hi4k = null;
+    const hi = L.hi4k?.n === n ? L.hi4k.raw : null;
+    if (hi) L.hdriRaw = hi;
     else {
       const ld = new EXRLoader(); ld.setDataType(THREE.FloatType);
-      const n = LK_HDRIS.some(h => h[0] === name) ? name : 'studio';
       const tex = await ld.loadAsync(new URL(`../hdri/${n}.exr`, import.meta.url).href);
+      if (tok !== L.hdriTok) { tex.dispose(); return; }
       L.hdriRaw = f32(tex); tex.dispose();
-      L.hdriName = (LK_HDRIS.find(h => h[0] === n) || [n, n])[1];
     }
+    L.hdriName = (LK_HDRIS.find(h => h[0] === n) || [n, n])[1];
     envBuild();
+    if (!hi) upgrade4k(n, tok);
+  }
+  async function upgrade4k(n, tok) {
+    const e = HDRI_4K[n]; if (!e || !ctx.hdri4k) return;
+    let url;
+    try { url = await ctx.hdri4k(e[0], e[1]); } catch (err) { ctx.toast?.('No 4K HDRI (offline?): ' + (err?.message || err), true); return; }
+    if (!url || tok !== L.hdriTok) return;
+    try {
+      const ld = new HDRLoader(); ld.setDataType(THREE.FloatType);
+      const tex = await ld.loadAsync(url);
+      if (tok !== L.hdriTok) { tex.dispose(); return; }
+      L.hi4k = { n, raw: f32(tex) }; tex.dispose();
+      if (P.env !== 'hdri' || P.hdri !== n) return;
+      L.hdriRaw = L.hi4k.raw; envBuild(); ctx.toast?.('HDRI 4K');
+    } catch (err) { ctx.toast?.('Could not load the 4K HDRI: ' + (err?.message || err), true); }
   }
   async function loadUserHdri(file) {
     const url = URL.createObjectURL(file), ld = /\.exr$/i.test(file.name) ? new EXRLoader() : new HDRLoader();
@@ -217,15 +247,6 @@ export function createLookdev(ctx) {
   };
   const sunDir = () => sunWorldDir(P.sunAz, P.sunEl, 0);
   function envData() {
-    if (P.env === 'colors') {
-      const w = 64, h = 32, d = new Float32Array(w * h * 4), c3 = (hex) => { const n = parseInt(hex.replace('#', ''), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(v => r3SrgbToLin(v / 255)); };
-      const top = c3(P.skyCol), bot = c3(P.gndCol), k = P.skyInt;
-      for (let y = 0; y < h; y++) {
-        const s = Math.sin(((y + 0.5) / h - 0.5) * Math.PI), t = Math.max(0, Math.min(1, (s + 0.04) / 0.12)), f = t * t * (3 - 2 * t);
-        for (let x = 0; x < w; x++) { const o = (y * w + x) * 4; for (let c = 0; c < 3; c++) d[o + c] = k * (bot[c] + (top[c] - bot[c]) * f); d[o + 3] = 1; }
-      }
-      return { w, h, data: d, flipY: false };
-    }
     if (P.env === 'phys') {
       const w = 256, h = 128, dir = sunDir(), e = P.sunEl;
       const sunE = e > -1 ? P.sunInt * Math.PI * Math.min(1, (e + 1) / 4) * Math.max(0, Math.sin(e * Math.PI / 180)) : 0;
@@ -243,7 +264,7 @@ export function createLookdev(ctx) {
     L.hdriTex = dtex(d.w, d.h, d.data, d.flipY); L.hdriWs = dtex(d.w, d.h, wsd, d.flipY);
     if (!L.pmrem) L.pmrem = new THREE.PMREMGenerator(renderer);
     L.envMap = L.pmrem.fromEquirectangular(L.hdriWs).texture;
-    L.envName = P.env === 'colors' ? 'Sky colors' : P.env === 'phys' ? 'Physical sky' : L.hdriName;
+    L.envName = P.env === 'phys' ? 'Physical sky' : L.hdriName;
     env(); if (P.engine === 'pt' && L.ptBuilt && L.tracer) { L.tracer.updateEnvironment(); L.tracer.updateLights(); }
     ctx.onEnv?.(); dirty();
   }

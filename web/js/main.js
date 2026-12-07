@@ -11,7 +11,7 @@ import { createLookdev, LK_DEF, LK_RESET, LK_HDRIS, LK_FILMS, LK_FIELDS, LK_N, L
 import { enhanceNumbers, fpsMenu } from './numbers.js';
 import { logo, logoSet, logoReset, logoSave, onLogo, logoIsDefault } from './logo.js';
 
-export const VERSION = '0.5.3';
+export const VERSION = '0.5.4';
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 const fmtBytes = (b) => b > 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b > 1e6 ? (b / 1e6).toFixed(1) + ' MB' : (b / 1e3).toFixed(0) + ' KB';
@@ -474,7 +474,7 @@ function toast(msg, bad) {
 const HINTS = {
   nav: () => PROFILE_HINTS[P.profile] + ' · RMB + WASD fly · ' + (P.lookdev ? 'F: back to the turntable camera' : 'F frame'),
   measure: () => 'Measure: click two points on the model · Esc clears',
-  light: () => P.lmode === 'orb' ? 'Move: drag to turn the selected light around the model · Shift + drag: distance' : 'Light: click on the model where the highlight should be (Shift: a new light) · drag a light on the view to move it',
+  light: () => P.lmode === 'move' ? `Gizmo (${{ local: 'Local', world: 'World', screen: 'Screen' }[P.lspace || 'local']}): drag an arrow to move the light along it, the square to move it on the screen · click a light to pick it` : P.lmode === 'orb' ? 'Move: drag to turn the selected light around the model · Shift + drag: distance' : 'Light: click on the model where the highlight should be (Shift: a new light) · drag a light on the view to move it',
   pixel: () => 'Pixel analyzer: hover to read a pixel · drag a box for its average, min and max · Esc clears',
 };
 let curTool = 'nav';
@@ -621,7 +621,8 @@ function syncUI() {
   $('pt-st').textContent = P.engine === 'pt' ? 'on' : 'off';
   document.body.classList.toggle('lookdev', !!P.lookdev);
   pills();
-  $('lm-hl').classList.toggle('on', P.lmode !== 'orb'); $('lm-orb').classList.toggle('on', P.lmode === 'orb');
+  $('lm-hl').classList.toggle('on', P.lmode !== 'orb' && P.lmode !== 'move'); $('lm-orb').classList.toggle('on', P.lmode === 'orb'); $('lm-move').classList.toggle('on', P.lmode === 'move');
+  $('lspace').hidden = P.lmode !== 'move'; for (const b of $('lspace').children) b.classList.toggle('on', b.dataset.sp === (P.lspace || 'local'));
   setVal('p-fps', +(+P.fps).toFixed(3));
   const dur = +(LK_N / (+P.fps || 24)).toFixed(2);
   $('p-dur').textContent = `${dur} s`; $('turn-fps').textContent = `${+(+P.fps).toFixed(3)} fps, ${dur} s.`;
@@ -652,7 +653,7 @@ function lightsUI() {
   setVal('l-type', li.type); setVal('l-col', li.col); setVal('l-int', li.int); setVal('l-ev', li.ev); setVal('l-az', Math.round(li.az * 10) / 10); setVal('l-el', Math.round(li.el * 10) / 10);
   setVal('l-dist', +(li.d * L.r).toFixed(3)); setVal('l-size', li.size); setVal('l-ang', li.ang); setVal('l-pen', li.pen); setVal('l-sh', li.sh);
   $('l-dist-r').hidden = li.type === 'dir'; $('l-size-r').hidden = li.type === 'dir';
-  $('l-ang-r').hidden = $('l-pen-r').hidden = li.type !== 'spot'; $('l-sh-r').hidden = li.type === 'area';
+  $('l-ang-r').hidden = $('l-pen-r').hidden = li.type !== 'spot'; $('l-sh-r').hidden = false;
 }
 function logoUI() {
   setVal('logo-c', logo.circle); setVal('logo-p', logo.pos); setVal('logo-s', logo.size);
@@ -725,7 +726,9 @@ function bindPanel() {
   $('l-type').addEventListener('change', () => { const li = cur(); if (li) { li.type = $('l-type').value; savePrefs(); ld.lightsBuild(); } });
   document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { if (!M) { toast('Open a model first'); return; } ld.lightAdd(b.dataset.add); });
   $('lm-hl').onclick = () => { P.lmode = 'hl'; savePrefs(); syncUI(); hint(); };
-  $('lm-orb').onclick = () => { P.lmode = 'orb'; savePrefs(); syncUI(); hint(); };
+  $('lm-orb').onclick = () => { P.lmode = 'orb'; savePrefs(); syncUI(); hint(); ld.dirty(); };
+  $('lm-move').onclick = () => { P.lmode = 'move'; savePrefs(); syncUI(); hint(); ld.dirty(); };
+  for (const b of $('lspace').children) b.onclick = () => { P.lspace = b.dataset.sp; savePrefs(); syncUI(); hint(); ld.dirty(); };
   // logo
   $('logo-load').onclick = () => $('logo-input').click();
   $('logo-input').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { await logoSet(f); logoUI(); } catch (err) { toast(err.message, true); } };

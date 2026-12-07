@@ -11,7 +11,7 @@ import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import {
   R3_709_TO_AP1, R3_AP1_TO_709, R3_VIEWS, R3_VIEW_GLSL, R3_TO_AP1_GLSL, r3M3, r3SrgbToLin, r3HexToWs, r3ViewPixel,
-  r3ExpGain, r3ViewIndex, r3Halton, wsPatch,
+  r3ExpGain, r3ViewIndex, r3Halton, wsPatch, AREA_SH,
 } from './color.js';
 import { skyBake, SKY_K, sunWorldDir } from './sky.js';
 import { logoReady, logoBox, logoDraw } from './logo.js';
@@ -43,7 +43,7 @@ export const LK_FIELDS = [['project', 'Project'], ['asset', 'Asset'], ['tag', 'L
   ['view', 'Viewer'], ['engine', 'Engine'], ['frame', 'Frame'], ['pass', 'Pass'], ['date', 'Date'], ['artist', 'Artist']];
 export const LK_DEF = {
   env: 'hdri', hdri: 'studio', cs: 'lin', int: 1, rot: 0, ev: 0, bgMode: 'gradient', bg: '#3a3a3a', blur: 0, view: 'aces709',
-  fps: 24, film: 36, start: 1001, aa: 16, lmode: 'hl', logo: true, hq: true,
+  fps: 24, film: 36, start: 1001, aa: 16, lmode: 'hl', lspace: 'local', logo: true, hq: true,
   skyCol: '#bfd4ff', gndCol: '#4a4238', skyInt: 1, sunAz: 135, sunEl: 40, skyT: 3, skyAlb: 0.1, sunInt: 2.4, lights: [], pxSpace: 'acescg',
   up: 'auto', yaw: 0, units: 'auto', ground: true, offX: 0, offY: 0, offZ: 0,
   chrome: true, grey: true, chart: true, shadow: true, refsOn: true, dir: 'ccw', lens: 50, elev: 10, fill: 0.8, engine: 'raster', spp: 512, bounces: 6, dn: true,
@@ -218,7 +218,7 @@ export function createLookdev(ctx) {
   async function upgrade4k(n, tok) {
     const e = HDRI_4K[n]; if (!e || !ctx.hdri4k) return;
     let url;
-    try { url = await ctx.hdri4k(e[0], e[1]); } catch (err) { ctx.toast?.('No 4K HDRI (offline?): ' + (err?.message || err), true); return; }
+    try { url = await ctx.hdri4k(e[0], e[1]); } catch (err) { if (!L.hi4kWarned) { L.hi4kWarned = true; ctx.toast?.('No 4K HDRI (offline?): ' + (err?.message || err), true); } return; }
     if (!url || tok !== L.hdriTok) return;
     try {
       const ld = new HDRLoader(); ld.setDataType(THREE.FloatType);
@@ -227,7 +227,7 @@ export function createLookdev(ctx) {
       L.hi4k = { n, raw: f32(tex) }; tex.dispose();
       if (P.env !== 'hdri' || P.hdri !== n) return;
       L.hdriRaw = L.hi4k.raw; envBuild(); ctx.toast?.('HDRI 4K');
-    } catch (err) { ctx.toast?.('Could not load the 4K HDRI: ' + (err?.message || err), true); }
+    } catch (err) { if (!L.hi4kWarned) { L.hi4kWarned = true; ctx.toast?.('Could not load the 4K HDRI (offline?): ' + (err?.message || err), true); } }
   }
   async function loadUserHdri(file) {
     const url = URL.createObjectURL(file), ld = /\.exr$/i.test(file.name) ? new EXRLoader() : new HDRLoader();
@@ -326,8 +326,15 @@ export function createLookdev(ctx) {
   }
   async function lightsBuild() {
     if (P.lights.some(li => li.type === 'area')) { try { await areaInit(); } catch (e) { console.error(e); } }
-    for (const x of L.lights) { scene.remove(x.obj); if (x.obj.target) scene.remove(x.obj.target); x.obj.dispose && x.obj.dispose(); }
-    L.lights = P.lights.map(li => ({ li, obj: lightMake(li) }));
+    for (const x of L.lights) {
+      for (const o of [x.obj, x.sh]) if (o) { scene.remove(o); if (o.target) scene.remove(o.target); o.dispose && o.dispose(); }
+    }
+    L.lights = P.lights.map(li => {
+      const obj = lightMake(li); let sh = null;
+      // la luz de área: su sombra la hace una spot de intensidad 0 en el mismo lugar (ver AREA_SH en color.js)
+      if (li.type === 'area') { sh = new THREE.SpotLight(0xffffff, 0); sh.name = 'lkd-area-shadow'; scene.add(sh, sh.target); }
+      return { li, obj, sh };
+    });
     if (L.lsel >= L.lights.length) L.lsel = L.lights.length - 1;
     lightsUpdate(); ctx.onLights?.();
     ptRebuild(); dirty();
@@ -335,7 +342,7 @@ export function createLookdev(ctx) {
   function lightsUpdate() {
     if (!L.lights.length) { shadowCatch(); return; }
     const a = angles(), turn = a.light * Math.PI / 180, D0 = Math.max(L.r, 0.01);
-    for (const { li, obj } of L.lights) {
+    for (const { li, obj, sh } of L.lights) {
       const az = li.az * Math.PI / 180 + turn, e = li.el * Math.PI / 180, D = li.type === 'dir' ? D0 * 6 : Math.max(0.01, li.d * D0);
       obj.position.set(L.c.x + D * Math.cos(e) * Math.sin(az), L.c.y + D * Math.sin(e), L.c.z + D * Math.cos(e) * Math.cos(az));
       const k = Math.PI * Math.max(0, li.int) * Math.pow(2, li.ev || 0), sz = Math.max(0.001, li.size);
@@ -348,12 +355,31 @@ export function createLookdev(ctx) {
       lightColor(obj, li.col);
       if (!obj.isRectAreaLight) { if (li.sh) shadowOf(obj); else obj.castShadow = false; }
       obj.updateMatrixWorld(true);
+      if (sh) {
+        sh.visible = P.engine !== 'pt';
+        if (li.sh) {
+          shadowOf(sh); sh.position.copy(obj.position); sh.target.position.copy(L.c); sh.target.updateMatrixWorld();
+          sh.angle = Math.min(80, Math.max(5, Math.atan2(L.r * 1.5, D) * 180 / Math.PI)) * Math.PI / 180;
+          // más blanda cuanto más grande (y más cerca) es la luz
+          sh.shadow.radius = Math.min(12, 2 + 10 * sz / D); sh.shadow.camera.fov = sh.angle * 360 / Math.PI;
+          sh.shadow.camera.updateProjectionMatrix(); sh.updateMatrixWorld(true);
+        } else sh.castShadow = false;
+      }
     }
     shadowCatch();
   }
+  // qué sombra spot del shader es la de cada luz de área: three ordena las luces como las recorre en la escena, primero las
+  // que hacen sombra, y numera las sombras spot en ese orden
+  function areaShadowMap() {
+    const spots = [], rects = [];
+    scene.traverseVisible(o => { if (o.isSpotLight && o.castShadow) spots.push(o); else if (o.isRectAreaLight) rects.push(o); });
+    AREA_SH.value.fill(-1);
+    rects.forEach((r, k) => { if (k >= 8) return; const x = L.lights.find(y => y.obj === r); if (x?.sh?.castShadow && x.sh.visible) AREA_SH.value[k] = spots.indexOf(x.sh); });
+  }
   // Raster: las sombras de las luces (y del sol) en un piso invisible, sobre la sombra de contacto
   function shadowCatch() {
-    const any = (L.sun && L.sun.castShadow) || L.lights.some(x => x.obj.castShadow);
+    const any = (L.sun && L.sun.castShadow) || L.lights.some(x => x.obj.castShadow || x.sh?.castShadow);
+    areaShadowMap();
     renderer.shadowMap.enabled = !!any; renderer.shadowMap.type = THREE.PCFShadowMap;
     const m = M();
     if (m) for (const o of m.meshes) if (o.isMesh) o.castShadow = o.receiveShadow = !!any;
@@ -410,7 +436,75 @@ export function createLookdev(ctx) {
       if (i === L.lsel) s += `<line class="lkl" x1="${p[0]}" y1="${p[1]}" x2="${cc[0]}" y2="${cc[1]}"/>`;
       s += `<g class="lkl${i === L.lsel ? ' on' : ''}"><circle cx="${p[0]}" cy="${p[1]}" r="9"/><text x="${p[0]}" y="${p[1] + 4}">${i + 1}</text></g>`;
     });
+    const g = gizmo(w, h);
+    if (g) {
+      const col = ['#e5534b', '#6bc46d', '#4a8fe7'];
+      g.ax.forEach((a, k) => {
+        if (!a.ok) return;
+        const on = L.gzHot === k ? ' on' : '';
+        s += `<g class="lkgz${on}" style="--c:${col[k]}"><line x1="${g.p[0]}" y1="${g.p[1]}" x2="${a.e[0]}" y2="${a.e[1]}"/><circle cx="${a.e[0]}" cy="${a.e[1]}" r="4.5"/><text x="${a.e[0] + a.n[0] * 11}" y="${a.e[1] + a.n[1] * 11 + 3.5}">${'XYZ'[k]}</text></g>`;
+      });
+      s += `<rect class="lkgz c${L.gzHot === 3 ? ' on' : ''}" x="${g.p[0] - 7}" y="${g.p[1] - 7}" width="14" height="14"/>`;
+    }
     return s;
+  }
+  // ---------- el gizmo de la luz: sus ejes Local (de la luz, mirando al modelo), World o Screen (la vista) ----------
+  function gzAxes(pos) {
+    if (P.lspace === 'world') return [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)];
+    if (P.lspace === 'screen') { const q = cam.quaternion; return [new THREE.Vector3(1, 0, 0).applyQuaternion(q), new THREE.Vector3(0, 1, 0).applyQuaternion(q), new THREE.Vector3(0, 0, 1).applyQuaternion(q)]; }
+    const z = pos.clone().sub(L.c); if (z.lengthSq() < 1e-12) z.set(0, 0, 1); z.normalize();
+    let x = new THREE.Vector3(0, 1, 0).cross(z); if (x.lengthSq() < 1e-8) x.set(1, 0, 0); x.normalize();
+    return [x, z.clone().cross(x).normalize(), z];
+  }
+  const wpp = (pos, h) => 2 * Math.max(1e-6, pos.distanceTo(cam.position)) * Math.tan(cam.fov * Math.PI / 360) / Math.max(1, h);
+  function gizmo(w, h) {
+    if (L.tool !== 'light' || P.lmode !== 'move') return null;
+    const x = L.lights[L.lsel]; if (!x) return null;
+    const pos = x.obj.position, v = pos.clone().project(cam); if (v.z > 1 || v.z < -1) return null;
+    const p = [(v.x + 1) / 2 * w, (1 - v.y) / 2 * h], k = wpp(pos, h), LEN = 72;
+    const ax = gzAxes(pos).map(a => {
+      const q = pos.clone().addScaledVector(a, LEN * k).project(cam), e = [(q.x + 1) / 2 * w, (1 - q.y) / 2 * h];
+      const d = [e[0] - p[0], e[1] - p[1]], l = Math.hypot(d[0], d[1]);
+      return { a, e, u: d, ok: q.z < 1 && l > 10, n: l > 0 ? [d[0] / l, d[1] / l] : [0, 0], lw: LEN * k };
+    });
+    return { p, ax, k, pos };
+  }
+  function gzHit(px, py) {
+    const [w, h] = frameWH(), g = gizmo(w, h); if (!g) return -1;
+    if (Math.abs(px - g.p[0]) <= 9 && Math.abs(py - g.p[1]) <= 9) return 3;
+    let best = -1, bd = 8;
+    g.ax.forEach((a, k) => {
+      if (!a.ok) return;
+      const ux = a.u[0], uy = a.u[1], t = Math.max(0, Math.min(1, ((px - g.p[0]) * ux + (py - g.p[1]) * uy) / (ux * ux + uy * uy)));
+      if (t < 0.25) return;
+      const d = Math.hypot(g.p[0] + ux * t - px, g.p[1] + uy * t - py); if (d < bd) { bd = d; best = k; }
+    });
+    return best;
+  }
+  // la luz donde quedó: de su posición salen su dirección (en el marco de la luz del turntable) y su distancia
+  function lightFromPos(li, pos) {
+    const dir = pos.clone().sub(L.c), len = dir.length(); if (len < 1e-9) return;
+    if (li.type !== 'dir') li.d = Math.max(0.02, Math.min(500, len / Math.max(L.r, 0.01)));
+    dir.divideScalar(len);
+    li.el = Math.asin(Math.max(-1, Math.min(1, dir.y))) * 180 / Math.PI;
+    li.az = ((Math.atan2(dir.x, dir.z) * 180 / Math.PI - angles().light) % 360 + 540) % 360 - 180;
+  }
+  function gzDrag(e) {
+    const g0 = td.gz, dx = e.clientX - td.x0, dy = e.clientY - td.y0, li = P.lights[L.lsel]; if (!li) return;
+    const pos = g0.pos.clone();
+    if (td.axis === 3) {
+      const q = cam.quaternion;
+      pos.addScaledVector(new THREE.Vector3(1, 0, 0).applyQuaternion(q), dx * g0.k).addScaledVector(new THREE.Vector3(0, 1, 0).applyQuaternion(q), -dy * g0.k);
+    } else {
+      const a = g0.ax[td.axis], uu = a.u[0] * a.u[0] + a.u[1] * a.u[1]; if (uu < 1) return;
+      pos.addScaledVector(a.a, (dx * a.u[0] + dy * a.u[1]) / uu * a.lw);
+    }
+    lightFromPos(li, pos); lightsMoved();
+  }
+  function gzHover(e) {
+    if (L.tool !== 'light' || P.lmode !== 'move' || td) return;
+    const r = el.frame.getBoundingClientRect(), hot = gzHit(e.clientX - r.left, e.clientY - r.top);
+    if (hot !== (L.gzHot ?? -1)) { L.gzHot = hot; el.canvas.style.cursor = hot >= 0 ? 'move' : ''; overlay(); }
   }
   function lightHit(e) {
     const r = el.frame.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top, [w, h] = frameWH();
@@ -868,7 +962,13 @@ export function createLookdev(ctx) {
   function toolDown(e) {
     if (!M() || e.button !== 0 || e.altKey || L.tool === 'nav') return false;
     td = { act: null, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY };
-    if (L.tool === 'light') {
+    if (L.tool === 'light' && P.lmode === 'move') {
+      const r = el.frame.getBoundingClientRect(), ax = gzHit(e.clientX - r.left, e.clientY - r.top);
+      if (L.playing) play(false);
+      if (ax >= 0) { const [w, h] = frameWH(); td.act = 'gizmo'; td.axis = ax; td.gz = gizmo(w, h); L.gzHot = ax; }
+      else { const hit = lightHit(e); if (hit >= 0) { L.lsel = hit; ctx.onLights?.(); } else if (!P.lights.length) lightAdd('area'); td.act = 'none'; }
+      overlay();
+    } else if (L.tool === 'light') {
       const hit = lightHit(e); if (hit >= 0) { L.lsel = hit; ctx.onLights?.(); }
       td.act = hit >= 0 || P.lmode === 'orb' ? 'lorbit' : 'light';
       if (L.playing) play(false);
@@ -885,7 +985,9 @@ export function createLookdev(ctx) {
       const now = performance.now(); if (now - L.pxT > 30) { L.pxT = now; pxUI(); } overlay();
       if (td) return true;
     }
-    if (!td) return false;
+    if (!td) { gzHover(e); return false; }
+    if (td.act === 'gizmo') { gzDrag(e); return true; }
+    if (td.act === 'none') return true;
     if (td.act === 'light') { lightAt(e.clientX, e.clientY, false); return true; }
     if (td.act === 'lorbit') {
       const dx = e.clientX - td.x, dy = e.clientY - td.y; td.x = e.clientX; td.y = e.clientY;

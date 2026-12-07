@@ -20,8 +20,26 @@
 <body>
 <header class="appbar">
   <button id="open" class="ib" title="Open a model (Ctrl+O)"><svg viewBox="-12 -12 24 24"><path d="M-9 7V-7h7l2 3h9V7z"/><path d="M-9-1H9"/></svg></button>
-  <span class="grow"></span>
   <span id="fname" class="fname"></span>
+  <span class="grow"></span>
+  <div class="vrow top">
+    <button class="vpchip tt" id="turntable" aria-pressed="false" title="Turntable (T): 16:9 frame, turntable camera, references, burn-in, Still PNG and Playblast, like the Lookdev of 3D Camera Pin"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="16" rx="9" ry="3"/><path d="M12 13V4M9 7l3-3 3 3"/></svg>Turntable</button>
+    <span class="vsep"></span>
+    <div class="seg" id="shade" role="group" aria-label="Shading">
+      <button data-mode="lit" title="Lit: the materials of the file, lit by the environment and the lights (1)">Lit</button>
+      <button data-mode="flat" title="Flat (unlit): the texture or the vertex colors as they are, like 3D Camera Pin; for scans (2)">Flat</button>
+      <button data-mode="clay" title="Clay: a grey material on the whole model (3)">Clay</button>
+      <button data-mode="wire" title="Wireframe (4)">Wire</button>
+      <button data-mode="uv" title="UV checker: a lettered grid to read the UV layout (5)">UV</button>
+    </div>
+    <span class="vsep"></span>
+    <select class="vsel" id="hdri-q" title="Environment light (Environment, in the panel, has the sky and your own HDRI)"></select>
+    <span class="vsep"></span>
+    <div class="seg" role="group" aria-label="Engine"><button id="e-raster" title="Raster: fast; the shadow under the model is a contact shadow">Raster</button><button id="e-pt" title="Path trace: light that really bounces and real shadows; it fills in while the view is still">Path trace</button></div>
+    <button id="gpux" class="tool sm" title="Clear GPU cache (the scene of the path tracer)" disabled><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/><path d="M9.5 9.5l5 5M14.5 9.5l-5 5"/></svg></button>
+    <span class="vsep"></span>
+    <select class="vsel" id="viewxf" title="Viewer: how the render goes to the screen (Raster works in ACEScg, Path trace in linear Rec.709)"></select>
+  </div>
   <span class="grow"></span>
   <button id="still-top" class="ib" title="Still: save this view as a PNG (with the quality of the engine)" disabled><svg viewBox="-12 -12 24 24"><path d="M-9-5h4l2-3h6l2 3h4V7H-9z"/><circle cx="0" cy="1" r="3.5"/></svg></button>
   <button id="panel-toggle" class="ib" title="Panel (P)"><svg viewBox="-12 -12 24 24"><rect x="-9" y="-8" width="18" height="16" rx="1.5"/><path d="M3-8V8"/></svg></button>
@@ -51,6 +69,8 @@
     <div class="fly" id="fly" hidden>
       <button class="tool sm on" id="lm-hl" title="Place by highlight: click (or drag) on the model where the highlight should be"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="6.5"/><circle cx="9.6" cy="10.6" r="1.6" fill="currentColor"/></svg></button>
       <button class="tool sm" id="lm-orb" title="Move: drag to turn the selected light around the model; Shift + drag: distance"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="13" rx="9" ry="4"/><circle cx="18.5" cy="10.5" r="2.2" fill="currentColor"/></svg></button>
+      <button class="tool sm" id="lm-move" title="Gizmo: move the selected light along its axes like in a 3D app (drag an arrow), or freely on the screen (drag the square)"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/><path d="M9.5 5.5 12 3l2.5 2.5M9.5 18.5 12 21l2.5-2.5M5.5 9.5 3 12l2.5 2.5M18.5 9.5 21 12l-2.5 2.5"/></svg></button>
+      <div class="lspace" id="lspace" title="Gizmo axes: Local (of the light, aimed at the model), World, or Screen (the view)"><button data-sp="local">L</button><button data-sp="world">W</button><button data-sp="screen">S</button></div>
       <span class="tsep"></span>
       <button class="tool sm" data-add="area" title="Add an area light: a soft square panel"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="10" rx="1"/><path d="M8 17l-1 3M12 17v3M16 17l1 3"/></svg></button>
       <button class="tool sm" data-add="spot" title="Add a spot light"><svg viewBox="0 0 24 24"><path d="M9 3h6l-1 5h-4z"/><path d="M10 8 5 21h14L14 8"/></svg></button>
@@ -63,24 +83,6 @@
   </nav>
   <div class="viewer">
     <div class="vbar">
-      <div class="vrow">
-        <button class="vpchip tt" id="turntable" aria-pressed="false" title="Turntable (T): 16:9 frame, turntable camera, references, burn-in, Still PNG and Playblast, like the Lookdev of 3D Camera Pin"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="16" rx="9" ry="3"/><path d="M12 13V4M9 7l3-3 3 3"/></svg>Turntable</button>
-        <span class="vsep"></span>
-        <div class="seg" id="shade" role="group" aria-label="Shading">
-          <button data-mode="lit" title="Lit: the materials of the file, lit by the environment and the lights (1)">Lit</button>
-          <button data-mode="flat" title="Flat (unlit): the texture or the vertex colors as they are, like 3D Camera Pin; for scans (2)">Flat</button>
-          <button data-mode="clay" title="Clay: a grey material on the whole model (3)">Clay</button>
-          <button data-mode="wire" title="Wireframe (4)">Wire</button>
-          <button data-mode="uv" title="UV checker: a lettered grid to read the UV layout (5)">UV</button>
-        </div>
-        <span class="vsep"></span>
-        <select class="vsel" id="hdri-q" title="Environment light (Environment, in the panel, has the sky and your own HDRI)"></select>
-        <span class="vsep"></span>
-        <div class="seg" role="group" aria-label="Engine"><button id="e-raster" title="Raster: fast; the shadow under the model is a contact shadow">Raster</button><button id="e-pt" title="Path trace: light that really bounces and real shadows; it fills in while the view is still">Path trace</button></div>
-        <button id="gpux" class="tool sm" title="Clear GPU cache (the scene of the path tracer)" disabled><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/><path d="M9.5 9.5l5 5M14.5 9.5l-5 5"/></svg></button>
-        <span class="vsep"></span>
-        <select class="vsel" id="viewxf" title="Viewer: how the render goes to the screen (Raster works in ACEScg, Path trace in linear Rec.709)"></select>
-      </div>
       <div class="vrow">
         <button class="vpchip" id="c-show" aria-pressed="false" title="Show the HDRI / sky behind the model (it lights it anyway)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c3 3 3 13 0 16M12 4c-3 3-3 13 0 16"/></svg>HDRI</button>
         <button class="vpchip" id="c-grid" aria-pressed="true" title="Grid (G)"><svg viewBox="0 0 24 24"><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg>Grid</button>

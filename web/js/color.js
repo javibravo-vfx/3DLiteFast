@@ -1,3 +1,4 @@
+import { ShaderChunk } from 'three';
 // Color de 3D Lite Fast: el de 3D Render / Lookdev de 3D Camera Pin (BackplateLab, js/render3d-color.js), como módulo.
 // Se trabaja en ACEScg (lineal, primarios AP1) y el Viewer lleva la imagen a la pantalla.
 // 3D Render, el manejo de color: se trabaja en ACEScg (lineal, primarios AP1) y cada visor muestra con su Viewer, como
@@ -73,12 +74,50 @@ export const R3_TO_AP1_GLSL = 'const mat3 R3_TO_AP1 = mat3(vec3(0.6130973, 0.070
 // los materiales del modelo: el texel de color (sRGB, ya lineal Rec.709 al leerlo), los colores por vértice, el color
 // difuso y el emisivo pasan a AP1 adentro del shader. Encadena el onBeforeCompile que el material ya tenga (la animación
 // por vértices de Alembic usa el suyo).
+// Las luces de área (RectAreaLight) no proyectan sombras en three.js: cada una lleva una luz spot de intensidad 0 en el
+// mismo lugar que sólo hace el shadow map, y su sombra recorta la luz de área (diffuse y specular). AREA_SH dice, para cada
+// luz de área del shader, qué sombra spot es la suya (-1: ninguna). Lo llena lookdev.
+export const AREA_SH = { value: new Int32Array(8).fill(-1) };
+const AREA_SH_GLSL = `
+#if defined( USE_SHADOWMAP ) && NUM_SPOT_LIGHT_SHADOWS > 0 && NUM_RECT_AREA_LIGHTS > 0
+uniform int lkAreaSh[ 8 ];
+float lkAreaShadow( int idx ) {
+  float s = 1.0;
+  SpotLightShadow lkS;
+  #pragma unroll_loop_start
+  for ( int i = 0; i < NUM_SPOT_LIGHT_SHADOWS; i ++ ) {
+    if ( UNROLLED_LOOP_INDEX == idx ) { lkS = spotLightShadows[ i ]; s = getShadow( spotShadowMap[ i ], lkS.shadowMapSize, lkS.shadowIntensity, lkS.shadowBias, lkS.shadowRadius, vSpotLightCoord[ i ] ); }
+  }
+  #pragma unroll_loop_end
+  return s;
+}
+#define LK_AREA_SHADOW( k ) ( receiveShadow ? lkAreaShadow( lkAreaSh[ k ] ) : 1.0 )
+#else
+#define LK_AREA_SHADOW( k ) 1.0
+#endif
+`;
+const RECT_LOOP = /rectAreaLight = rectAreaLights\[ i \];\s*RE_Direct_RectArea\( rectAreaLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight \);/;
+const RECT_LOOP_SH = `rectAreaLight = rectAreaLights[ i ];
+    vec3 lkD0 = reflectedLight.directDiffuse, lkS0 = reflectedLight.directSpecular;
+    RE_Direct_RectArea( rectAreaLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+    float lkSh = LK_AREA_SHADOW( UNROLLED_LOOP_INDEX );
+    reflectedLight.directDiffuse = lkD0 + ( reflectedLight.directDiffuse - lkD0 ) * lkSh;
+    reflectedLight.directSpecular = lkS0 + ( reflectedLight.directSpecular - lkS0 ) * lkSh;`;
+function areaShadowPatch(sh) {
+  const chunk = ShaderChunk.lights_fragment_begin;
+  if (!sh.fragmentShader.includes('#include <lights_fragment_begin>') || !RECT_LOOP.test(chunk)) return;
+  sh.uniforms.lkAreaSh = AREA_SH;
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <lights_fragment_begin>', chunk.replace(RECT_LOOP, RECT_LOOP_SH))
+    .replace('void main() {', AREA_SH_GLSL + '\nvoid main() {');
+}
 export function wsPatch(m) {
   if (!m || m.userData.ws || m.isShaderMaterial || m.isLineBasicMaterial && !m.isMeshBasicMaterial) return m;
   m.userData.ws = true;
   const base = m.onBeforeCompile, key = m.customProgramCacheKey;
   m.onBeforeCompile = (sh, r) => {
     if (base && base !== Object.getPrototypeOf(m).onBeforeCompile) base.call(m, sh, r);
+    areaShadowPatch(sh);
     sh.fragmentShader = R3_TO_AP1_GLSL + '\n' + sh.fragmentShader
       .replace('vec4 diffuseColor = vec4( diffuse, opacity );', 'vec4 diffuseColor = vec4( R3_TO_AP1 * diffuse, opacity );')
       .replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = R3_TO_AP1 * emissive;')

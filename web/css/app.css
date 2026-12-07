@@ -81,7 +81,7 @@ input.mini { width: 58px; }
 .numw > input.mini { width: 64px; }
 .camh { display: inline-flex; align-items: center; gap: 5px; font: 600 10px var(--f-ui); letter-spacing: .08em; color: var(--muted); white-space: nowrap; }
 
-main { flex: 1; display: grid; grid-template-columns: 44px minmax(0, 1fr) 310px; min-height: 0; }
+main { flex: 1; display: grid; grid-template-columns: 48px minmax(0, 1fr) 330px; min-height: 0; }
 .viewer { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 /* arriba de la vista: las pastillas que prenden y apagan, y la cámara del turntable, centradas (como 3D Camera Pin) */
 .vbar { display: flex; flex-direction: column; gap: 6px; padding: 6px 10px; background: var(--bg); border-bottom: 1px solid var(--line-soft); }
@@ -103,17 +103,17 @@ body:not(.lookdev) .tt-only { display: none !important; }
 .ibar .lkst { white-space: nowrap; font-size: 11px; }
 .ibar .navz { display: inline-flex; align-items: center; gap: 7px; font: 600 10px var(--f-ui); letter-spacing: .08em; color: var(--muted); }
 .ibar .navz select { height: 24px; font-size: 12px; letter-spacing: 0; }
-body.no-panel main { grid-template-columns: 44px minmax(0, 1fr) 0; }
+body.no-panel main { grid-template-columns: 48px minmax(0, 1fr) 0; }
 body.no-panel #side { display: none; }
 
 /* herramientas a la izquierda, como 3D Camera Pin */
 .rail { background: #131313; border-right: 1px solid var(--line-soft); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0; }
-.tool { position: relative; width: 34px; height: 34px; border-radius: 7px; border: 1px solid transparent; background: none; color: var(--muted); cursor: pointer; display: flex; align-items: center; justify-content: center; }
-.tool svg { width: 19px; height: 19px; }
+.tool { position: relative; width: 38px; height: 38px; border-radius: 7px; border: 1px solid transparent; background: none; color: var(--muted); cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.tool svg { width: 22px; height: 22px; }
 .tool:hover { background: #242424; color: var(--fg); }
 .tool.on { background: var(--accent-soft); color: var(--accent-text); border-color: var(--accent-line); }
-.tool kbd { position: absolute; right: 2px; bottom: 1px; font: 8px var(--f-num); color: var(--faint); }
-.tool.sm { width: 28px; height: 28px; } .tool.sm svg { width: 15px; height: 15px; }
+.tool kbd { position: absolute; right: 2px; bottom: 1px; font: 9px var(--f-num); color: var(--faint); }
+.tool.sm { width: 31px; height: 31px; } .tool.sm svg { width: 17px; height: 17px; }
 .tsep { width: 22px; height: 1px; background: var(--line); margin: 3px 0; }
 .fly { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px 0; background: #1d1d1d; border-radius: 7px; }
 
@@ -235,13 +235,39 @@ body:not(.lookdev) .sec.lk-only { display: none; }
 ::-webkit-scrollbar { width: 9px; height: 9px; } ::-webkit-scrollbar-thumb { background: #414141; border-radius: 5px; } ::-webkit-scrollbar-track { background: transparent; }
 
 /* la barra de la vista: desplegables, segmentos y el slider de Exposure como el Lookdev de 3D Camera Pin */
-.fname { color: var(--plf-fg); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; }
-.vbar .seg { padding: 2px; border-radius: 13px; background: #1f1f1f; border: 1px solid #2c2c2c; }
-.vbar .seg button { height: 22px; padding: 0 10px; border-radius: 11px; font-size: 12px; }
-.vbar .seg button.on { background: var(--accent-soft); color: var(--fg); box-shadow: inset 0 0 0 1px var(--accent-hi); }
+.fname { color: var(--plf-fg); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 22vw; }
+.vrow .seg { padding: 2px; border-radius: 13px; background: #1f1f1f; border: 1px solid #2c2c2c; }
+.vrow .seg button { height: 22px; padding: 0 10px; border-radius: 11px; font-size: 12px; white-space: nowrap; }
+.vrow .seg button.on { background: var(--accent-soft); color: var(--fg); box-shadow: inset 0 0 0 1px var(--accent-hi); }
 select.vsel { height: 26px; border: 0; border-radius: 13px; background-color: #262626; padding: 0 26px 0 11px; font-size: 12px; color: var(--text); max-width: 190px; cursor: pointer; background-position: right 10px center; }
 select.vsel:hover { background-color: #333; color: var(--fg); }
-.vbar .tool.sm { width: 26px; height: 26px; }
+.vrow .tool.sm { width: 26px; height: 26px; }
 .vpchip.evc { cursor: default; color: var(--muted); }
 .vpchip.evc input[type=range] { width: 110px; }
 .vpchip.evc b { font: 500 11px var(--f-num); color: var(--text); min-width: 34px; text-align: right; }
+
+/* la fila de Turntable · Lit… · HDRI · motor · Viewer, en la barra de arriba (centrada en la ventana) */
+.appbar { position: relative; }
+.vrow.top { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); flex-wrap: nowrap; }
+#open svg { width: 27px; height: 27px; stroke-width: 1.55; }
+/* el panel derecho, un poco más grande */
+#side { font-size: 13px; }
+#side .sec > h2 { font-size: 12px; }
+#side .sec > h2 .st, #side .info .kv b { font-size: 12px; }
+#side .btn.sm { font-size: 12px; }
+#side .row { min-height: 26px; }
+/* el gizmo de la luz */
+.ov .lkgz { pointer-events: none; }
+.ov .lkgz line { stroke: var(--c); stroke-width: 2.5; stroke-linecap: round; }
+.ov .lkgz circle { fill: var(--c); stroke: #111; stroke-width: 1; }
+.ov .lkgz text { font: 700 10px var(--f-num); fill: var(--c); stroke: #111; stroke-width: 2.5; paint-order: stroke; text-anchor: middle; }
+.ov .lkgz.on line { stroke-width: 4; }
+.ov .lkgz.on circle { stroke: #fff; stroke-width: 1.5; }
+.ov rect.lkgz.c { fill: rgb(255 214 120 / .25); stroke: #ffd678; stroke-width: 1.6; }
+.ov rect.lkgz.c.on { fill: #ffd678; }
+.lspace { display: flex; flex-direction: column; gap: 2px; }
+.lspace button { width: 31px; height: 20px; border: 1px solid transparent; border-radius: 5px; background: none; color: var(--muted); font: 600 10px var(--f-num); cursor: pointer; }
+.lspace button:hover { background: #242424; color: var(--fg); }
+.lspace button.on { background: var(--accent-soft); color: var(--accent-text); border-color: var(--accent-line); }
+.lspace[hidden] { display: none !important; }
+@media (max-width: 1350px) { .vrow.top { position: static; transform: none; } .fname { max-width: 14vw; } }

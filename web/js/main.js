@@ -11,7 +11,7 @@ import { createLookdev, LK_DEF, LK_RESET, LK_HDRIS, LK_FILMS, LK_FIELDS, LK_N, L
 import { enhanceNumbers, fpsMenu } from './numbers.js';
 import { logo, logoSet, logoReset, logoSave, onLogo, logoIsDefault } from './logo.js';
 
-export const VERSION = '0.5.4';
+export const VERSION = '0.5.5';
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 const fmtBytes = (b) => b > 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b > 1e6 ? (b / 1e6).toFixed(1) + ' MB' : (b / 1e3).toFixed(0) + ' KB';
@@ -835,6 +835,7 @@ function bindUI() {
   $('up-auto').checked = P.autoUpdate;
   $('up-auto').onchange = () => { P.autoUpdate = $('up-auto').checked; savePrefs(); };
   document.body.classList.toggle('no-panel', !P.panel);
+  { const ro = new ResizeObserver(() => layoutTop()); ro.observe($('view')); ro.observe(document.querySelector('.vrow.top')); ro.observe(document.querySelector('.appbar')); }
   // herramientas
   $('t-nav').onclick = () => setTool('nav'); $('t-meas').onclick = () => setTool(curTool === 'measure' ? 'nav' : 'measure');
   $('t-light').onclick = () => setTool(curTool === 'light' ? 'nav' : 'light'); $('t-pix').onclick = () => setTool(curTool === 'pixel' ? 'nav' : 'pixel');
@@ -950,6 +951,21 @@ async function checkUpdates(manual) {
 
 // ---------- arranque ----------
 let navCtl = null;
+// la fila de Turntable · Lit… · HDRI · motor · Viewer de la barra de arriba: centrada sobre la vista (no la ventana), se abra
+// o se cierre el panel; si la vista es angosta, se corre lo justo para no pisar el nombre del archivo, y si no entra, va en
+// la barra como uno más.
+function layoutTop() {
+  const row = document.querySelector('.vrow.top'), bar = document.querySelector('.appbar'), view = $('view');
+  const fname = $('fname'), right = $('still-top');
+  if (!row || !bar || !view) return;
+  const br = bar.getBoundingClientRect(), vr = view.getBoundingClientRect(), w = row.offsetWidth;
+  const minL = $('open').getBoundingClientRect().right - br.left + 76, maxR = right.getBoundingClientRect().left - br.left - 10;
+  let left = vr.left - br.left + vr.width / 2 - w / 2;
+  left = Math.max(minL, Math.min(left, maxR - w));
+  if (left + w > maxR) { row.classList.add('flow'); row.style.left = ''; fname.style.maxWidth = ''; return; }
+  row.classList.remove('flow'); row.style.left = Math.round(left) + 'px';
+  fname.style.maxWidth = Math.max(60, left - (fname.getBoundingClientRect().left - br.left) - 14) + 'px';
+}
 async function boot() {
   buildPanel(); bindUI(); bindPanel();
   navCtl = attachNavigation(canvas, rig, {

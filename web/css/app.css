@@ -248,7 +248,8 @@ select.vsel:hover { background-color: #333; color: var(--fg); }
 
 /* la fila de Turntable · Lit… · HDRI · motor · Viewer, en la barra de arriba (centrada en la ventana) */
 .appbar { position: relative; }
-.vrow.top { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); flex-wrap: nowrap; }
+.vrow.top { position: absolute; left: 50%; top: 50%; transform: translateY(-50%); flex-wrap: nowrap; }
+.vrow.top.flow { position: static; transform: none; }
 #open svg { width: 27px; height: 27px; stroke-width: 1.55; }
 /* el panel derecho, un poco más grande */
 #side { font-size: 13px; }
@@ -270,4 +271,3 @@ select.vsel:hover { background-color: #333; color: var(--fg); }
 .lspace button:hover { background: #242424; color: var(--fg); }
 .lspace button.on { background: var(--accent-soft); color: var(--accent-text); border-color: var(--accent-line); }
 .lspace[hidden] { display: none !important; }
-@media (max-width: 1350px) { .vrow.top { position: static; transform: none; } .fname { max-width: 14vw; } }

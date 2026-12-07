@@ -1,9 +1,9 @@
 # 3D Lite Fast
-> v0.3.0 · fast, read-only 3D model viewer · Windows (portable exe) and any browser
+> v0.4.0 · fast, read-only 3D model viewer · Windows (portable exe) and any browser
 
 Companion to Photo Lite Fast and VFX Explorer: double-click or drop a model and it is on screen, lit by an HDRI, in about the time it takes to read the file. It never writes the files it opens.
 
-It is a web app (three.js r187, no build step, everything in `web/`) inside a small native window (Tauri 2, `src-tauri/`), the same engine and look as 3D Camera Pin.
+It is a web app (three.js r187, no build step, everything in `web/`) inside a small native window (Tauri 2, `src-tauri/`), the same engine and look as 3D Camera Pin, with **the Lookdev of 3D Camera Pin built in**.
 
 ## Formats
 | Format | Notes |
@@ -27,13 +27,24 @@ Drop or select **the model and its images at the same time** (or its folder, or 
 Textures are found by **file name**: paths of another machine (`C:\Users\someone\textures\wood.png`) resolve to the file next to the model or in a subfolder (`textures/`, `maps/`…). In the desktop app this happens by itself when you open just the model; in the browser drop the folder, the ZIP or the files together.
 
 ## Viewer
-- **Lit / Clay / Wire / UV** (1–4). UV is a lettered checker to read UV layouts and texel density.
-- **HDRI**: built-in Studio (instant) or one of 8 small Poly Haven HDRIs (CC0, the set of 3D Camera Pin), or your own `.exr` / `.hdr` (drop it). Rotation and exposure (EV) drag sideways like the numbers of 3D Camera Pin; double click resets.
-- **Background**: gradient, the HDRI (blurred), grey 18 % or black. **View**: ACES, AgX, Neutral or Raw.
-- **Grid** sized to the model in round steps of its units, **contact shadow**, **On ground** (centred on the floor; off: where it is in the file), **Up axis** auto / Y / Z (OBJ / PLY / STL from a Z-up program are detected).
-- **Scene tree** with show / hide per node, click to select (also in the viewport), double click or **F** to frame. **Info**: size, time to open (to the first drawn frame), meshes, triangles, vertices, materials, textures found and missing, dimensions, and the selected object.
-- **Timeline** for animated files: play / pause (Space), arrows step frames, scrub.
+- **Lit / Flat / Clay / Wire / UV** (1–5). **Flat** is unlit, like 3D Camera Pin: the texture or the vertex colors as they are (sRGB, no tone map), for scans. UV is a lettered checker to read UV layouts.
+- **Color like the Lookdev of 3D Camera Pin**: Raster works in ACEScg and Path trace in linear Rec.709; the **View** (ACES 1.0 · Rec.709 or sRGB, Rec.709, sRGB, Raw) takes it to the screen; **EV** before it. **Max quality**: while the view is still it averages renders with the camera moved less than a pixel.
+- **Engine**: **Raster** or **Path trace** (three-gpu-pathtracer: light that really bounces and real shadows, filling in while the view is still; the BVH is built in another thread). The ⌫ button frees its scene from the GPU.
+- **Environment**: an **HDRI** (the 18 small Poly Haven HDRIs of 3D Camera Pin, or yours: `.exr` / `.hdr`, Linear sRGB or ACEScg), **Sky colors** (sky and ground) or a **Physical sky** (Preetham) with its **sun** and its shadow. Rotation, intensity, background (gradient, the HDRI / sky, or a color), blur.
+- **Lights**: area, spot, point or directional, as many as you want: color, intensity, exposure, direction, height, distance, size (bigger is softer), cone and penumbra, shadows. The **Light** tool (L) places them **by highlight** (click on the model where the highlight should be; Shift + click adds one) or **Move** (drag to turn the light around the model, Shift: distance).
+- **Tools on the left** (like 3D Camera Pin): **Navigate** (N), **Measure** (M: two clicks on the model, in m and cm), **Light** (L), **Pixel analyzer** (I, like Nuke's: hover to read a pixel, drag a box for its average, min and max, in ACEScg, linear Rec.709 or display values), **Reset view**.
+- **Model**: up axis (auto, Y, Z, −Z, X), facing, **file units** (auto by size: cm or mm models become meters), on the ground and centred (or where it is in the file), offset, **shadow catcher** (a contact shadow in Raster plus the shadows of the lights; an 18% grey floor in Path trace).
+- **Scene tree** with show / hide per node, click to select (also in the view), double click or **F** to frame. **Info**: size, time to open (to the first drawn frame), meshes, triangles, vertices, materials, textures found and missing, dimensions in meters, units, up axis, and the selected object.
+- **Timeline** for animated files (Alembic, FBX, glTF): play / pause (Space), arrows step frames, scrub.
+- **Still** saves the view as a PNG with the quality of the engine.
 - Renders only when something changes: no GPU use while idle.
+
+## Lookdev (T)
+The **Lookdev** button turns the view into the Lookdev of 3D Camera Pin (the Lookdev Rig of the 3ds Max toolbar):
+- A **16:9 frame** and the **turntable camera**: frames 1–120 the camera and the light orbit the model together, 121–240 the light alone turns 360°. **LENS, FILM, HEIGHT, ZOOM** on the bar (numbers that drag sideways), film back presets, direction. Navigating leaves it (a free camera: the frame turns blue); **Back to camera** (F) returns.
+- **References**: chrome ball, 18% grey ball and ColorChecker fixed in the lower right corner (Refs).
+- **Burn-in** like VFX Shooting Sup (project, asset, LOOKDEV, HDRI, rotation, EV, lens, film, view, engine, frame, pass, date, artist), previewed on the view, with the **logo**: the 3D Lite Fast icon by default, or yours (circle mask, position, size).
+- **Still PNG** and **Playblast** to MP4 (1080p, UHD or 720p; H.264, or VP9 where there is no H.264), with the engine of the view (Raster with Max quality, or Path trace with a quality preset). The desktop app asks where to save; the browser saves to Downloads.
 
 ## Navigation
 Profile from the toolbar (saved). Familiar camera bindings, not full emulations of each DCC.
@@ -65,7 +76,7 @@ Serve `web/` over http (it uses ES modules and a worker). On Windows, without in
 ## Roadmap
 1. Gaussian splats (.ply / .splat / .spz), like 3D Camera Pin.
 2. Per-take selector for FBX / glTF, playback speed, cameras of the file.
-3. Measure tool, turntable playblast, open the next / previous model in the folder.
+3. Open the next / previous model in the folder.
 4. Option B: a native C++ build (Filament + ufbx + Alembic) for very heavy scenes.
 
 The previous attempt (Qt + OpenUSD/Hydra, C++) is in the git history before v0.2.0.

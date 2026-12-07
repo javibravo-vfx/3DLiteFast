@@ -1,153 +1,72 @@
-// 3D Lite Fast: visor de objetos 3D rápido, compañero de Photo Lite Fast y VFX Explorer.
-// Sólo lee: nunca escribe los archivos que abre.
+// 3D Lite Fast: visor de objetos 3D rápido, compañero de Photo Lite Fast y VFX Explorer, con el Lookdev de
+// 3D Camera Pin adentro (js/lookdev.js). Sólo lee: nunca escribe los archivos que abre.
 import * as THREE from 'three';
-import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
-import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { OrbitRig, attachNavigation, PROFILES, PROFILE_NAMES, PROFILE_HINTS } from './nav.js';
-import { loadModel, entriesFromDrop, entryFromFile, entryBlob, extOf, MODEL_RE, TEX_RE, cancelObj } from './loaders.js';
 import { TGALoader } from 'three/addons/loaders/TGALoader.js';
 import { TIFFLoader } from 'three/addons/loaders/TIFFLoader.js';
+import { OrbitRig, attachNavigation, PROFILES, PROFILE_NAMES, PROFILE_HINTS } from './nav.js';
+import { loadModel, entriesFromDrop, entryFromFile, entryBlob, extOf, MODEL_RE, TEX_RE } from './loaders.js';
 import { desktop } from './desktop.js';
+import { wsPatch, R3_VIEWS } from './color.js';
+import { createLookdev, LK_DEF, LK_RESET, LK_HDRIS, LK_FILMS, LK_FIELDS, LK_N, LK_OBJ, lkClone } from './lookdev.js';
+import { enhanceNumbers, fpsMenu } from './numbers.js';
+import { logo, logoSet, logoReset, logoSave, onLogo, logoIsDefault } from './logo.js';
 
-export const VERSION = '0.3.0';
+export const VERSION = '0.4.0';
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 const fmtBytes = (b) => b > 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b > 1e6 ? (b / 1e6).toFixed(1) + ' MB' : (b / 1e3).toFixed(0) + ' KB';
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-// ---------- preferencias ----------
-const PREF_KEY = '3dlitefast.prefs';
-const prefs = Object.assign({
-  mode: 'lit', env: 'studio', bg: 'gradient', ev: 0, envRot: 0, view: 'aces', grid: true, shadow: true,
-  up: 'auto', ground: true, profile: 'maya', panel: true, blur: 0.6, autoUpdate: true, updateChecked: 0, updateSkip: '',
-}, (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch { return {}; } })());
-const savePrefs = () => { try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch { /* sin storage */ } };
+// ---------- preferencias (las del visor y las del Lookdev, juntas) ----------
+const PREF_KEY = '3dlitefast.prefs2';
+const VIEW_DEF = { mode: 'lit', grid: true, profile: 'maya', panel: true, lookdev: false, autoUpdate: true, updateChecked: 0, updateSkip: '', closed: {} };
+const saved = (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch { return {}; } })();
+const P = Object.assign(lkClone(LK_DEF), VIEW_DEF, saved, { fields: Object.assign({}, LK_DEF.fields, saved.fields || {}) });
+if (!Array.isArray(P.lights)) P.lights = [];
+if (!R3_VIEWS.some(v => v[0] === P.view)) P.view = LK_DEF.view;
+if (P.hdri === 'user') P.hdri = 'studio';
+const savePrefs = () => { try { localStorage.setItem(PREF_KEY, JSON.stringify(P)); } catch { /* sin storage */ } };
 
-// ---------- renderer ----------
-const view = $('view');
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+// ---------- renderer y escena ----------
+const view = $('view'), frameEl = $('frame');
+const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFShadowMap;
-view.prepend(renderer.domElement);
+renderer.toneMapping = THREE.NoToneMapping; // el Viewer hace el tone mapping
+frameEl.prepend(renderer.domElement);
+const canvas = renderer.domElement;
+canvas.tabIndex = 0; canvas.style.outline = 'none';
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(40, 1, 0.01, 1000);
+scene.add(camera);
 const rig = new OrbitRig(camera);
 rig.frame([0, 0.5, 0], 1.2, 1.6, camera.fov);
-const pmrem = new THREE.PMREMGenerator(renderer);
 
-let dirty = true;
-const redraw = () => { dirty = true; };
+let needDraw = true;
+const redraw = () => { needDraw = true; };
 
-// ---------- piso: grilla y sombra ----------
-const ground = new THREE.Group(); scene.add(ground);
+// grilla y caja de selección (no van al path tracer)
 let grid = null;
-const shadowPlane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.38, depthWrite: false }));
-shadowPlane.rotation.x = -Math.PI / 2; shadowPlane.receiveShadow = true; shadowPlane.renderOrder = -1;
-ground.add(shadowPlane);
-// luz sólo para la sombra de contacto: intensidad 0, el HDRI ilumina
-const keyLight = new THREE.DirectionalLight(0xffffff, 0);
-keyLight.castShadow = true; keyLight.shadow.mapSize.set(2048, 2048); keyLight.shadow.bias = -0.0005; keyLight.shadow.radius = 3;
-scene.add(keyLight, keyLight.target);
-const selBox = new THREE.Box3Helper(new THREE.Box3(), 0x9c90e8); selBox.visible = false; scene.add(selBox);
-
-function layoutGround(size, center) {
+const selBox = new THREE.Box3Helper(new THREE.Box3(), 0x7fd0f5); selBox.visible = false; scene.add(selBox);
+function layoutGrid() {
+  const b = M?.bounds, size = b && !b.isEmpty() ? b.getSize(new THREE.Vector3()) : new THREE.Vector3(1, 1, 1), c = b && !b.isEmpty() ? b.getCenter(new THREE.Vector3()) : new THREE.Vector3();
   const span = Math.max(size.x, size.z, size.y * 0.6, 1e-6);
-  // grilla en pasos "redondos" de la unidad del archivo
   const step = Math.pow(10, Math.floor(Math.log10(span / 2)));
   const cells = Math.max(10, Math.ceil(span * 3 / step / 2) * 2);
-  if (grid) { ground.remove(grid); grid.geometry.dispose(); grid.material.dispose(); }
-  grid = new THREE.GridHelper(cells * step, cells, 0x4a4a4a, 0x2c2c2c);
-  grid.material.transparent = true; grid.material.opacity = 0.75; grid.material.depthWrite = false;
-  grid.position.set(center.x, 0, center.z);
-  ground.add(grid);
-  const s = span * 4;
-  shadowPlane.scale.set(s, s, 1); shadowPlane.position.set(center.x, 0, center.z);
-  const r = Math.max(size.length() * 0.6, 1e-6);
-  keyLight.position.set(center.x + r * 0.35, r * 2.5, center.z + r * 0.55);
-  keyLight.target.position.set(center.x, 0, center.z);
-  const sc = keyLight.shadow.camera; sc.left = sc.bottom = -r * 1.4; sc.right = sc.top = r * 1.4; sc.near = r * 0.1; sc.far = r * 6;
-  sc.updateProjectionMatrix();
-  applyGround();
+  if (grid) { scene.remove(grid); grid.geometry.dispose(); grid.material.dispose(); }
+  grid = new THREE.GridHelper(cells * step, cells, 0x4a4a4a, 0x2a2a2a);
+  grid.material.transparent = true; grid.material.opacity = 0.7; grid.material.depthWrite = false;
+  grid.position.set(c.x, b && !b.isEmpty() ? b.min.y : 0, c.z);
+  scene.add(grid);
+  applyGrid();
 }
-function applyGround() {
-  if (grid) grid.visible = prefs.grid;
-  shadowPlane.visible = prefs.shadow && !!M;
-  keyLight.castShadow = prefs.shadow;
-  redraw();
-}
+function applyGrid() { if (grid) grid.visible = P.grid && !P.lookdev && P.engine !== 'pt'; $('grid').classList.toggle('on', P.grid); redraw(); }
 
-// ---------- entorno: HDRI ----------
-const HDRIS = [
-  ["studio", "Studio"], ['photostudio', 'Photo studio'], ['city', 'City'], ['sunset', 'Sunset'], ['park', 'Park'], ['warehouse', 'Warehouse'],
-  ['forest', 'Forest'], ['lobby', 'Lobby'], ['night', 'Night'],
-];
-const envCache = new Map();
-let customEnv = null;
-async function envTexture(name) {
-  if (name === 'custom' && customEnv) return customEnv;
-  if (envCache.has(name)) return envCache.get(name);
-  let t;
-  if (name === 'studio' || !HDRIS.some(h => h[0] === name)) {
-    const room = new RoomEnvironment(); t = { pmrem: pmrem.fromScene(room, 0.02).texture, bg: null }; room.dispose();
-  } else {
-    const eq = await new EXRLoader().loadAsync(new URL(`../hdri/${name}.exr`, import.meta.url).href);
-    eq.mapping = THREE.EquirectangularReflectionMapping;
-    t = { pmrem: pmrem.fromEquirectangular(eq).texture, bg: eq };
-  }
-  envCache.set(name, t);
-  return t;
-}
-let envReq = 0;
-async function applyEnv() {
-  const req = ++envReq;
-  const t = await envTexture(prefs.env);
-  if (req !== envReq) return;
-  scene.environment = t.pmrem;
-  scene.environmentIntensity = prefs.env === 'studio' ? 0.75 : 1;
-  scene.environmentRotation.y = scene.backgroundRotation.y = prefs.envRot * Math.PI / 180;
-  applyBackground(t);
-}
-function applyBackground(t) {
-  t = t || envCache.get(prefs.env) || (prefs.env === 'custom' ? customEnv : null);
-  const bg = prefs.bg;
-  view.dataset.bg = bg;
-  if (bg === 'hdri' && t) { scene.background = t.bg || t.pmrem; scene.backgroundBlurriness = t.bg ? prefs.blur * 0.5 : 0.3; scene.backgroundIntensity = 1; }
-  else if (bg === 'grey') scene.background = new THREE.Color(0.18, 0.18, 0.18);
-  else if (bg === 'black') scene.background = new THREE.Color(0, 0, 0);
-  else scene.background = null; // gradiente del CSS detrás del canvas
-  redraw();
-}
-async function loadCustomEnv(entry) {
-  const f = entry.file || await (await import('./loaders.js')).entryBlob(entry);
-  const url = URL.createObjectURL(f);
-  try {
-    const eq = await (extOf(entry.name) === 'hdr' ? new HDRLoader() : new EXRLoader()).loadAsync(url);
-    eq.mapping = THREE.EquirectangularReflectionMapping;
-    if (customEnv) { customEnv.pmrem.dispose(); customEnv.bg.dispose(); }
-    customEnv = { pmrem: pmrem.fromEquirectangular(eq).texture, bg: eq, name: entry.name };
-    const sel = $('env'); let opt = sel.querySelector('option[value=custom]');
-    if (!opt) { opt = document.createElement('option'); opt.value = 'custom'; sel.append(opt); }
-    opt.textContent = entry.name;
-    prefs.env = 'custom'; sel.value = 'custom';
-    await applyEnv();
-    toast('HDRI: ' + entry.name);
-  } finally { URL.revokeObjectURL(url); }
-}
-
-function applyView() {
-  renderer.toneMapping = { aces: THREE.ACESFilmicToneMapping, agx: THREE.AgXToneMapping, neutral: THREE.NeutralToneMapping, raw: THREE.NoToneMapping }[prefs.view] ?? THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = Math.pow(2, prefs.ev);
-  $('ev-v').textContent = (prefs.ev > 0 ? '+' : '') + prefs.ev.toFixed(1);
-  redraw();
-}
-
-// ---------- modelo ----------
-let M = null; // { root, pivot, object, info, clips, mixer, action, abc, meshes, vertexNodes }
-const clayMat = new THREE.MeshStandardMaterial({ color: 0xb4b4b4, roughness: 0.62, metalness: 0 });
-const wireMat = new THREE.MeshBasicMaterial({ color: 0x9fb4c8, wireframe: true });
-let uvMat = null;
+// ---------- el modelo ----------
+let M = null; // { root, pivot, object, meshes, vertexNodes, abc, clips, info, mixer, upAuto, bounds, unit }
+let clayMat = null, wireMat = null, uvMat = null;
+const flatCache = new WeakMap();
+let abcMaterialFactory = null;
+const abcMatCache = new Map();
 function uvChecker() {
   if (uvMat) return uvMat;
   const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d');
@@ -158,25 +77,39 @@ function uvChecker() {
   g.fillStyle = '#fff'; g.font = 'bold 22px Inter, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) g.fillText(String.fromCharCode(65 + x) + (n - y), x * s + s / 2, y * s + s / 2);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
-  uvMat = new THREE.MeshStandardMaterial({ map: t, roughness: 0.7 });
+  uvMat = wsPatch(new THREE.MeshStandardMaterial({ map: t, roughness: 0.7 }));
   return uvMat;
 }
-let abcMaterialFactory = null; // createVertexAnimationMaterial de three-alembic, para los modos con Alembic animado
-const abcMatCache = new Map();
+// Flat (unlit), como 3D Camera Pin: la textura o los colores por vértice tal cual, de los dos lados
+function flatOf(m) {
+  if (!m) return wsPatch(new THREE.MeshBasicMaterial({ color: 0xbfbfbf, side: THREE.DoubleSide }));
+  if (flatCache.has(m)) return flatCache.get(m);
+  const f = wsPatch(new THREE.MeshBasicMaterial({
+    map: m.map || null, color: m.map ? 0xffffff : (m.color ? m.color.clone() : 0xffffff), vertexColors: !!m.vertexColors,
+    side: THREE.DoubleSide, transparent: !!m.transparent, opacity: m.opacity ?? 1, alphaTest: m.alphaTest || 0,
+  }));
+  flatCache.set(m, f);
+  return f;
+}
 function displayMaterial(mesh, mode) {
   const orig = mesh.userData.origMat;
-  if (mode === 'lit') return orig;
+  if (mode === 'lit' || mesh.isPoints) return orig;
+  if (mode === 'flat') return Array.isArray(orig) ? orig.map(flatOf) : flatOf(orig);
+  if (!clayMat) clayMat = wsPatch(new THREE.MeshStandardMaterial({ color: new THREE.Color('#8c8c8c'), roughness: 0.65, metalness: 0 }));
+  if (!wireMat) wireMat = wsPatch(new THREE.MeshBasicMaterial({ color: 0x9fc9dc, wireframe: true }));
   let m = mode === 'clay' ? clayMat : mode === 'wire' ? wireMat : uvChecker();
-  if (mesh.isPoints) return orig;
   if (M?.vertexNodes?.has(mesh) && abcMaterialFactory) {
-    if (!abcMatCache.has(mode)) abcMatCache.set(mode, abcMaterialFactory(m.clone()));
+    if (!abcMatCache.has(mode)) abcMatCache.set(mode, wsPatch(abcMaterialFactory(m.clone())));
     m = abcMatCache.get(mode);
   }
   return Array.isArray(orig) ? orig.map(() => m) : m;
 }
 function applyMode() {
-  if (M) for (const o of M.meshes) o.material = displayMaterial(o, prefs.mode);
-  document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.mode === prefs.mode));
+  if (M) for (const o of M.meshes) o.material = displayMaterial(o, P.mode);
+  document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.mode === P.mode));
+  $('viewxf').disabled = P.mode === 'flat';
+  $('viewxf').title = P.mode === 'flat' ? 'Flat shows the colors as they are (sRGB, no tone map)' : 'Viewer: how the render goes to the screen';
+  ld?.materialsChanged();
   redraw();
 }
 
@@ -187,68 +120,22 @@ function clearModel() {
   scene.remove(M.root);
   M.root.traverse(o => {
     o.geometry?.dispose?.();
-    const ms = [].concat(o.userData.origMat || o.material || []);
-    for (const m of ms) { if (!m || m === clayMat || m === wireMat || m === uvMat) continue; for (const k in m) if (m[k]?.isTexture) m[k].dispose(); m.dispose?.(); }
+    for (const m of [].concat(o.userData.origMat || o.material || [])) { if (!m || m === clayMat || m === wireMat || m === uvMat) continue; for (const k in m) if (m[k]?.isTexture) m[k].dispose(); m.dispose?.(); }
   });
   M.dispose?.();
   abcMatCache.forEach(m => m.dispose()); abcMatCache.clear();
-  M = null; select(null); setTimeline(null);
+  M = null; select(null); setTimeline(null); ld.clear();
+  document.body.classList.remove('has-model');
+  $('still-top').disabled = true;
 }
 
-// glTF, FBX, USD y Alembic: el loader ya lo deja Y arriba. OBJ / PLY / STL no lo dicen: casi todos los programas
-// los escriben Y arriba; uno Z arriba (Max sin conversión, scans) apoya en z = 0 y queda centrado en y.
-function upAxisAuto(ext, object) {
-  if (['glb', 'gltf', 'fbx', 'usd', 'usda', 'usdc', 'usdz', 'abc'].includes(ext)) return 'y';
-  const b = new THREE.Box3().setFromObject(object), s = b.getSize(new THREE.Vector3());
-  const onY = Math.abs(b.min.y) < s.y * 0.05, onZ = Math.abs(b.min.z) < s.z * 0.05;
-  const yCentered = Math.abs(b.min.y + b.max.y) < s.y * 0.35;
-  return !onY && onZ && yCentered && s.z > s.y * 0.6 ? 'z' : 'y';
-}
-function place(reframe) {
-  if (!M) return;
-  const up = prefs.up === 'auto' ? M.upAuto : prefs.up;
-  M.pivot.rotation.set(up === 'z' ? -Math.PI / 2 : 0, 0, 0);
-  M.root.position.set(0, 0, 0);
-  M.root.updateMatrixWorld(true);
-  const b = boundsOf(M.root);
-  if (prefs.ground && !b.isEmpty()) {
-    const c = b.getCenter(new THREE.Vector3());
-    M.root.position.set(-c.x, -b.min.y, -c.z);
-    M.root.updateMatrixWorld(true);
-    b.translate(M.root.position);
-  }
-  M.bounds = b;
-  const size = b.isEmpty() ? new THREE.Vector3(1, 1, 1) : b.getSize(new THREE.Vector3());
-  const center = b.isEmpty() ? new THREE.Vector3() : b.getCenter(new THREE.Vector3());
-  ground.position.y = b.isEmpty() || prefs.ground ? 0 : b.min.y;
-  layoutGround(size, center);
-  M.upUsed = up;
-  if (reframe) frameBox(b);
-  updateInfo();
-  redraw();
-}
-function boundsOf(obj) {
-  // Box3.setFromObject con precisión: usa la geometría de verdad (los bounding box de skinned meshes mienten)
-  const b = new THREE.Box3();
-  obj.updateMatrixWorld(true);
-  obj.traverse(o => {
-    if (!o.visible || !(o.isMesh || o.isPoints) || !o.geometry?.attributes?.position) return;
-    if (o.userData.abcFrustumless) return;
-    o.geometry.computeBoundingBox?.();
-    const gb = o.geometry.boundingBox; if (!gb || gb.isEmpty()) return;
-    b.union(gb.clone().applyMatrix4(o.matrixWorld));
-  });
-  return b;
-}
-function frameBox(b) {
+function frameAll() {
+  const b = selected ? new THREE.Box3().setFromObject(selected, true) : M?.bounds;
   if (!b || b.isEmpty()) return;
   const c = b.getCenter(new THREE.Vector3()), r = b.getSize(new THREE.Vector3()).length() / 2;
-  rig.frame([c.x, c.y, c.z], r, view.clientWidth / Math.max(1, view.clientHeight), camera.fov);
-  redraw();
-}
-function frameSelection() {
-  if (selected) frameBox(new THREE.Box3().setFromObject(selected, true));
-  else if (M) frameBox(M.bounds);
+  rig.frame([c.x, c.y, c.z], r, frameEl.clientWidth / Math.max(1, frameEl.clientHeight), camera.fov);
+  if (P.lookdev && !ld.isFree()) ld.goFree();
+  ld.moved(); redraw();
 }
 
 let loadSeq = 0;
@@ -258,7 +145,7 @@ async function openEntries(entries, label) {
   if (!models.length) {
     const chosen = entries.filter(e => e.primary !== false);
     // un HDRI solo: va al entorno
-    if (chosen.length === 1 && /\.(exr|hdr)$/i.test(chosen[0].name)) { await loadCustomEnv(chosen[0]); return; }
+    if (chosen.length === 1 && /\.(exr|hdr)$/i.test(chosen[0].name)) { await loadUserHdri(await entryBlob(chosen[0])); return; }
     // sólo imágenes: texturas sobre el modelo abierto (sobre lo seleccionado, si hay algo seleccionado)
     const imgs = chosen.filter(e => TEX_RE.test(e.name));
     if (imgs.length) {
@@ -292,54 +179,45 @@ async function openEntries(entries, label) {
   r.object.traverse(o => {
     if (!(o.isMesh || o.isPoints)) return;
     meshes.push(o);
+    o.material = Array.isArray(o.material) ? o.material.map(wsPatch) : wsPatch(o.material);
     o.userData.origMat = o.material;
-    o.castShadow = true; o.receiveShadow = false;
     [].concat(o.material).forEach(m => m && mats.add(m));
     const g = o.geometry, n = g.attributes.position?.count || 0;
     verts += n;
     if (o.isMesh) tris += (g.index ? g.index.count : n) / 3;
   });
   const vertexNodes = new Set((r.abc?.vertexEntries || []).map(e => e.node));
-  if (r.abc) {
-    const mod = await import('../vendor/alembic/three-alembic-webgl.js');
-    abcMaterialFactory = mod.createVertexAnimationMaterial;
-  }
+  if (r.abc) abcMaterialFactory = (await import('../vendor/alembic/three-alembic-webgl.js')).createVertexAnimationMaterial;
   M = {
     root, pivot, object: r.object, meshes, vertexNodes, abc: r.abc, clips: r.clips, dispose: r.dispose,
-    upAuto: r.upHint || upAxisAuto(r.ext, r.object),
-    info: {
-      name: r.main.name, path: r.main.path, ext: r.ext, size: r.main.size, ms: performance.now() - t0,
-      meshes: meshes.length, tris, verts, materials: mats.size, textures: r.textures, missing: r.missing,
-    },
+    info: { name: r.main.name, path: r.main.path, ext: r.ext, size: r.main.size, ms: performance.now() - t0, meshes: meshes.length, tris, verts, materials: mats.size, textures: r.textures, missing: r.missing },
   };
-  // texturas que llegan después del modelo: dibujar de nuevo
-  r.manager.onLoad = redraw;
+  r.manager.onLoad = () => { ld.materialsChanged(); redraw(); };
   r.manager.onProgress = redraw;
-  place(true);
+  ld.place();
+  layoutGrid();
+  frameAll();
   applyMode();
   buildTree();
   setTimeline(r);
   busy('');
   document.body.classList.add('has-model');
+  $('still-top').disabled = false;
   const title = r.main.name + ' — 3D Lite Fast';
   document.title = title; desktop.setTitle(title);
-  // imágenes que vinieron con el modelo y ninguna textura pidió (un OBJ sin MTL, un STL, un FBX sin texturas):
-  // van sobre el modelo, como en 3D Camera Pin. Si el modelo ya tiene sus texturas, se avisa y no se pisan.
   if (r.extraImages.length) {
     const hasTextures = M.meshes.some(o => [].concat(o.userData.origMat).some(m => m?.map));
     if (!hasTextures) {
       const stemOf = (n) => n.toLowerCase().replace(/\.[^.]+$/, '');
-      const img = r.extraImages.find(e => stemOf(e.name) === stemOf(r.main.name)) || r.extraImages[0];
-      await applyImages([img], null, true);
+      await applyImages([r.extraImages.find(e => stemOf(e.name) === stemOf(r.main.name)) || r.extraImages[0]], null, true);
     } else toast('The model has its own textures: drop ' + r.extraImages.map(e => e.name).join(', ') + ' alone to put it on (on the selected object if one is selected)');
   } else if (r.missing.length) toast('Textures not found: ' + r.missing.slice(0, 4).join(', ') + (r.missing.length > 4 ? '…' : '') + ' (drop them with the model, or drop an image on it)', true);
-  // tiempo hasta el primer cuadro dibujado (no sólo leído)
+  updateInfo(); hint();
+  if (P.engine === 'pt') ld.ptRebuild();
   requestAnimationFrame(() => requestAnimationFrame(() => { if (M && M.info.name === r.main.name) { M.info.ms = performance.now() - t0; updateInfo(); } }));
 }
 
-// ---------- texturas soltadas sobre el modelo ----------
-// Como "Apply image" de 3D Camera Pin: la imagen va de color (map) sobre todo el modelo, o sobre los objetos
-// seleccionados. La GPU tiene un lado máximo (16384 en una RTX 4090): una imagen más grande se achica y se avisa.
+// ---------- texturas soltadas sobre el modelo (como Apply image de 3D Camera Pin) ----------
 async function loadTextureEntry(entry, flip) {
   const ext = extOf(entry.name), file = await entryBlob(entry);
   let tex, note = '';
@@ -364,7 +242,6 @@ async function loadTextureEntry(entry, flip) {
 async function applyImages(images, targets, auto) {
   if (!M) return;
   const img = images[0];
-  // glTF guarda las UV con el origen arriba; OBJ, FBX, USD y el resto abajo
   const flip = !['glb', 'gltf'].includes(M.info.ext);
   let r;
   try { r = await loadTextureEntry(img, flip); } catch (e) { console.error(e); toast('Could not read ' + img.name + ' as an image', true); return; }
@@ -374,22 +251,18 @@ async function applyImages(images, targets, auto) {
   const withMap = (m) => {
     if (!m || !m.isMeshStandardMaterial) return m;
     if (!done.has(m)) {
-      // sobre lo seleccionado se cambia una copia: el resto del modelo que comparte el material no se toca
       const n = targets ? m.clone() : m;
-      if (n.map && n.map !== r.tex && targets) { /* la copia comparte la textura vieja: no se libera */ }
+      if (targets) { n.userData = {}; wsPatch(n); }
       else if (n.map && n.map !== r.tex) n.map.dispose();
       n.map = r.tex; n.color.setHex(0xffffff); n.vertexColors = false; n.needsUpdate = true;
       done.set(m, n);
     }
     return done.get(m);
   };
-  for (const o of meshes) {
-    const om = o.userData.origMat;
-    o.userData.origMat = Array.isArray(om) ? om.map(withMap) : withMap(om);
-  }
+  for (const o of meshes) { const om = o.userData.origMat; o.userData.origMat = Array.isArray(om) ? om.map(withMap) : withMap(om); }
   M.info.applied = [...new Set([...(targets ? M.info.applied || [] : []), img.name])];
   M.info.materials = new Set(M.meshes.flatMap(o => [].concat(o.userData.origMat))).size;
-  if (prefs.mode !== 'lit') { prefs.mode = 'lit'; savePrefs(); }
+  if (P.mode !== 'lit' && P.mode !== 'flat') { P.mode = 'lit'; savePrefs(); }
   applyMode(); updateInfo();
   const where = targets ? (targets.length === 1 ? targets[0].name || 'the selection' : targets.length + ' objects') : 'the model';
   toast((auto ? 'Texture: ' : 'Texture on ' + where + ': ') + img.name + (images.length > 1 ? ` (${images.length - 1} more image${images.length > 2 ? 's' : ''} not used)` : '') + (r.note ? ' · ' + r.note : ''), !!r.note);
@@ -400,7 +273,7 @@ let selected = null;
 const ray = new THREE.Raycaster();
 function pick(e) {
   if (!M) return;
-  const rc = renderer.domElement.getBoundingClientRect();
+  const rc = canvas.getBoundingClientRect();
   const p = new THREE.Vector2(((e.clientX - rc.left) / rc.width) * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1);
   ray.setFromCamera(p, camera);
   ray.params.Points.threshold = (M.bounds?.getSize(new THREE.Vector3()).length() || 1) * 0.003;
@@ -409,14 +282,14 @@ function pick(e) {
 }
 function select(obj, fromView) {
   selected = obj;
-  if (obj) { selBox.box.setFromObject(obj, true); selBox.visible = true; } else selBox.visible = false;
-  document.querySelectorAll('#tree .row.sel').forEach(r => r.classList.remove('sel'));
+  if (obj) { selBox.box.setFromObject(obj, true); selBox.visible = !P.lookdev; } else selBox.visible = false;
+  document.querySelectorAll('#tree .row2.sel').forEach(r => r.classList.remove('sel'));
   if (obj) {
     revealInTree(obj);
     const row = treeRows.get(obj);
     if (row) { row.classList.add('sel'); if (fromView) row.scrollIntoView({ block: 'nearest' }); }
   }
-  updateInfo(); redraw();
+  updateInfo(); ld?.dirty();
 }
 const treeRows = new Map();
 function nodeKind(o) {
@@ -426,13 +299,14 @@ function nodeKind(o) {
 const KIND_ICON = { mesh: '▲', skin: '◭', pts: '⁘', bone: '╱', cam: '◫', light: '✶', grp: '▢' };
 function buildTree() {
   const tree = $('tree'); tree.textContent = ''; treeRows.clear();
-  if (!M) return;
+  if (!M) { $('scene-st').textContent = 'none'; return; }
+  $('scene-st').textContent = `${fmt(M.info.meshes)} meshes`;
   let count = 0;
   const make = (o, depth, parentEl) => {
     if (count > 20000) return;
     count++;
     const kids = o.children.filter(c => !c.isBone || depth < 2);
-    const row = document.createElement('div'); row.className = 'row'; row.style.paddingLeft = (6 + depth * 14) + 'px';
+    const row = document.createElement('div'); row.className = 'row2'; row.style.paddingLeft = (6 + depth * 14) + 'px';
     const tw = document.createElement('span'); tw.className = 'tw'; tw.textContent = kids.length ? '▸' : '';
     const ic = document.createElement('span'); ic.className = 'ic k-' + nodeKind(o); ic.textContent = KIND_ICON[nodeKind(o)];
     const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = o.name || (o.isMesh ? 'mesh' : o.type);
@@ -440,7 +314,7 @@ function buildTree() {
     row.append(tw, ic, nm, eye);
     parentEl.append(row);
     treeRows.set(o, row);
-    const box = document.createElement('div'); box.className = 'kids'; box.hidden = true; parentEl.append(box);
+    const box = document.createElement('div'); box.hidden = true; parentEl.append(box);
     let built = false;
     const expand = (open) => {
       if (!kids.length) return;
@@ -450,8 +324,8 @@ function buildTree() {
     row._expand = expand;
     tw.onclick = (e) => { e.stopPropagation(); expand(box.hidden); };
     row.onclick = () => select(o === M.object && !o.isMesh ? null : o);
-    row.ondblclick = () => { select(o); frameSelection(); };
-    eye.onclick = (e) => { e.stopPropagation(); o.visible = !o.visible; row.classList.toggle('hid', !o.visible); redraw(); };
+    row.ondblclick = () => { select(o); frameAll(); };
+    eye.onclick = (e) => { e.stopPropagation(); o.visible = !o.visible; row.classList.toggle('hid', !o.visible); ld.dirty(); };
     if (depth < 1 || (kids.length === 1 && depth < 4)) expand(true);
   };
   make(M.object, 0, tree);
@@ -462,72 +336,69 @@ function revealInTree(obj) {
 }
 
 // ---------- info ----------
+const dimsOf = (s) => [s.x, s.y, s.z].map(v => +v.toPrecision(4)).join(' × ') + ' m';
 function updateInfo() {
   const el = $('info');
-  if (!M) { el.innerHTML = ''; $('stats').textContent = ''; return; }
+  if (!M) { el.innerHTML = '<p class="note">No model yet.</p>'; $('stats').textContent = ''; return; }
   const i = M.info, b = M.bounds, s = b && !b.isEmpty() ? b.getSize(new THREE.Vector3()) : null;
-  const dims = s ? [s.x, s.y, s.z].map(v => +v.toPrecision(4)).join(' × ') : '–';
+  const unit = ({ 1: 'm', 0.01: 'cm', 0.001: 'mm', 0.0254: 'in' })[M.unit] || M.unit;
   const rows = [
     ['File', i.name], ['Format', i.ext.toUpperCase()], ['Size', fmtBytes(i.size)], ['Opened in', (i.ms / 1000).toFixed(2) + ' s'],
     ['Meshes', fmt(i.meshes)], ['Triangles', fmt(i.tris)], ['Vertices', fmt(i.verts)], ['Materials', fmt(i.materials)],
-    ['Dimensions', dims], ['Up axis', (M.upUsed || 'y').toUpperCase() + (prefs.up === 'auto' ? ' (auto)' : '')],
+    ['Dimensions', s ? dimsOf(s) : '–'], ['File units', unit + (P.units === 'auto' ? ' (auto)' : '')], ['Up axis', (M.upUsed || 'y').toUpperCase() + (P.up === 'auto' ? ' (auto)' : '')],
   ];
   if (i.textures.length) rows.push(['Textures', i.textures.join(', ')]);
   if (i.applied?.length) rows.push(['Applied', i.applied.join(', ')]);
   if (i.missing.length) rows.push(['Missing', i.missing.join(', '), 'bad']);
   if (selected && selected !== M.object) {
     const g = selected.geometry, n = g?.attributes.position?.count || 0;
-    rows.push(['', '']);
+    rows.push(['']);
     rows.push(['Selected', selected.name || selected.type]);
     if (g) rows.push(['Tris / verts', fmt(selected.isMesh ? (g.index ? g.index.count : n) / 3 : 0) + ' / ' + fmt(n)]);
     const ms = [].concat(selected.userData.origMat || []).filter(Boolean);
     if (ms.length) rows.push(['Material', ms.map(m => m.name || m.type).join(', ')]);
-    const bs = new THREE.Box3().setFromObject(selected, true).getSize(new THREE.Vector3());
-    rows.push(['Dimensions', [bs.x, bs.y, bs.z].map(v => +v.toPrecision(4)).join(' × ')]);
+    rows.push(['Dimensions', dimsOf(new THREE.Box3().setFromObject(selected, true).getSize(new THREE.Vector3()))]);
   }
-  el.innerHTML = rows.map(([k, v, c]) => k === '' ? '<div class="sep"></div>' : `<div class="kv ${c || ''}"><span>${k}</span><b title="${esc(v)}">${esc(v)}</b></div>`).join('');
+  el.innerHTML = rows.map(([k, v, c]) => k === '' ? '<div class="hr"></div>' : `<div class="kv ${c || ''}"><span>${k}</span><b title="${esc(v)}">${esc(v)}</b></div>`).join('');
   $('stats').textContent = `${fmt(i.tris)} tris · ${fmt(i.meshes)} meshes · ${(i.ms / 1000).toFixed(2)} s`;
 }
-const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-// ---------- timeline ----------
-let T = null; // { duration, fps, start, set(t), time(), playing }
+// ---------- timeline de la animación del archivo (Alembic, FBX / glTF) ----------
+let T = null;
 function setTimeline(r) {
   T = null;
-  const bar = $('timeline');
   if (r && r.abc) {
-    const a = r.abc;
+    const a = r.abc; a.loop = true;
     T = { start: a.startTime, duration: a.endTime - a.startTime, fps: a.fileFps || 24, playing: false,
       get: () => a.time, set: (t) => { a.time = t; }, play: (p) => { p ? a.play() : a.pause(); }, step: (dt) => a.update(dt) };
-    a.loop = true;
   } else if (r && r.clips && r.clips.length) {
     const mixer = new THREE.AnimationMixer(r.object);
     const clip = r.clips.reduce((a, b) => (b.duration > a.duration ? b : a));
-    const action = mixer.clipAction(clip); action.play();
+    mixer.clipAction(clip).play();
     let fps = 24;
     const tr = clip.tracks.find(t => t.times.length > 2);
     if (tr) { const dt = tr.times[1] - tr.times[0]; if (dt > 0) { const f = 1 / dt; fps = [24, 25, 30, 48, 50, 60].find(x => Math.abs(x - f) < 0.6) || Math.round(f); } }
     let time = 0;
     T = { start: 0, duration: clip.duration, fps, playing: false, clipName: clip.name,
       get: () => time, set: (t) => { time = t; mixer.setTime(t); }, play: () => {}, step: (dt) => { time = (time + dt) % Math.max(clip.duration, 1e-6); mixer.setTime(time); } };
-    M.mixer = mixer;
-    T.set(0);
+    M.mixer = mixer; T.set(0);
   }
-  bar.hidden = !T;
-  document.body.classList.toggle('has-anim', !!T);
+  barsUI();
   if (!T) return;
   const frames = Math.max(1, Math.round(T.duration * T.fps));
   const sl = $('tl-slider'); sl.min = 0; sl.max = frames; sl.step = 1; sl.value = 0;
   $('tl-fps').textContent = T.fps + ' fps';
   $('tl-range').textContent = `${frames + 1} frames` + (T.clipName ? ` · ${T.clipName}` : '');
-  setPlaying(false);
-  updateTimelineUI();
+  setPlaying(false); updateTimelineUI();
+}
+function barsUI() {
+  $('timeline').hidden = !T || P.lookdev;
+  $('turnbar').hidden = !P.lookdev;
 }
 function setPlaying(p) {
   if (!T) return;
   T.playing = p; T.play(p);
-  $('tl-play').textContent = p ? '❚❚' : '▶';
-  $('tl-play').classList.toggle('on', p);
+  $('tl-play').textContent = p ? '❚❚' : '▶'; $('tl-play').classList.toggle('on', p);
   redraw();
 }
 function seekFrame(f) {
@@ -535,43 +406,50 @@ function seekFrame(f) {
   const frames = Math.round(T.duration * T.fps);
   f = Math.max(0, Math.min(frames, f));
   T.set(T.start + f / T.fps);
-  updateTimelineUI(); redraw();
+  updateTimelineUI(); ld.dirty();
 }
 function updateTimelineUI() {
   if (!T) return;
   const f = Math.round((T.get() - T.start) * T.fps);
-  $('tl-slider').value = f;
-  $('tl-frame').textContent = String(f + 1).padStart(3, '0');
+  $('tl-slider').value = f; $('tl-frame').textContent = String(f + 1).padStart(3, '0');
 }
+const animating = () => !!(T && T.playing) || !!M?.abc?.isBuilding;
+
+// ---------- el Lookdev ----------
+const ld = createLookdev({
+  renderer, scene, camera, rig, P, save: savePrefs, toast,
+  el: { box: view, frame: frameEl, canvas, burn: $('burncv'), ov: $('ov'), mpop: $('mpop'), md: $('md'), pxa: $('pxa'), pxt: $('px-t'), pxn: $('px-n'), prog: $('prog'), progT: $('prog-t'), progB: $('prog-b') },
+  model: () => M, isLookdev: () => P.lookdev, viewOverride: () => (P.mode === 'flat' ? 'srgb' : null),
+  redraw, animating, helpers: () => [grid, selBox].filter(Boolean), busy: (t) => busy(t || ''),
+  onStatus: (t) => { $('lk-st').textContent = t; statusLine = t; },
+  onFrame: (f) => turnUI(f), onFree: (free) => { $('back').hidden = !free; frameEl.classList.toggle('free', !!free); hint(); },
+  onLights: () => lightsUI(), onPlay: (p) => { $('p-play').textContent = p ? '❚❚' : '▶'; $('p-play').classList.toggle('on', p); },
+  onGpu: () => { const s = ld.ptState(); $('gpux').disabled = !s.tracer && !s.built; },
+  onEnv: () => { $('env-st').textContent = ld.envName(); },
+  saveFile: desktop.available ? (blob, name) => desktop.saveFile(blob, name) : null,
+});
+let statusLine = '';
 
 // ---------- loop ----------
 const clock = new THREE.Timer();
 let lastTL = 0;
-function resize() {
-  const w = view.clientWidth, h = view.clientHeight;
-  if (!w || !h) return;
-  renderer.setSize(w, h, false);
-  camera.aspect = w / h; camera.updateProjectionMatrix();
-  redraw();
-}
-new ResizeObserver(resize).observe(view);
+new ResizeObserver(() => ld.fit()).observe(view);
 function tick() {
   requestAnimationFrame(tick);
   clock.update(); const dt = clock.getDelta();
-  if (T && T.playing) {
+  if (T && T.playing && !P.lookdev) {
     T.step(Math.min(dt, 0.1));
     if (performance.now() - lastTL > 60) { lastTL = performance.now(); updateTimelineUI(); }
     if (selected) selBox.box.setFromObject(selected, true);
-    dirty = true;
+    needDraw = true;
   }
-  if (M?.abc?.isBuilding) dirty = true;
-  if (!dirty) return;
-  dirty = false;
-  rig.apply();
-  renderer.render(scene, camera);
+  if (animating() || ld.playing()) needDraw = true;
+  if (!needDraw) return;
+  needDraw = false;
+  if (ld.draw()) needDraw = true;
 }
 
-// ---------- UI ----------
+// ---------- UI general ----------
 function busy(text, progress) {
   const b = $('busy');
   if (text === '') { b.hidden = true; return; }
@@ -582,12 +460,310 @@ function busy(text, progress) {
 let toastTimer = 0;
 function toast(msg, bad) {
   const t = $('toast'); t.textContent = msg; t.className = 'toast show' + (bad ? ' bad' : '');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = 'toast', bad ? 5000 : 2200);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = 'toast', bad ? 5000 : 2400);
+}
+const HINTS = {
+  nav: () => PROFILE_HINTS[P.profile] + ' · RMB + WASD fly · ' + (P.lookdev ? 'F: back to the turntable camera' : 'F frame'),
+  measure: () => 'Measure: click two points on the model · Esc clears',
+  light: () => P.lmode === 'orb' ? 'Move: drag to turn the selected light around the model · Shift + drag: distance' : 'Light: click on the model where the highlight should be (Shift: a new light) · drag a light on the view to move it',
+  pixel: () => 'Pixel analyzer: hover to read a pixel · drag a box for its average, min and max · Esc clears',
+};
+let curTool = 'nav';
+function hint() { $('hint').textContent = M ? HINTS[curTool]() : ''; }
+function setTool(t) {
+  curTool = ld.tool(t);
+  for (const [id, k] of [['t-nav', 'nav'], ['t-meas', 'measure'], ['t-light', 'light'], ['t-pix', 'pixel']]) $(id).classList.toggle('on', curTool === k);
+  $('fly').hidden = curTool !== 'light';
+  hint();
 }
 
+// ---------- secciones del panel ----------
+const sec = (id, title, body, extra = '') => `<section class="sec ${extra}" id="s-${id}"><h2>${title}<span class="st" id="${id}-st"></span></h2><div class="body">${body}</div></section>`;
+const num = (id, step, min, max, unit = '') => `<input id="${id}" type="number" step="${step}" min="${min}" max="${max}"${unit ? ` data-unit="${unit}"` : ''}>`;
+const opt = (list) => list.map(([v, n]) => `<option value="${v}">${n}</option>`).join('');
+const resetBtn = (part) => `<div class="row r"><button class="btn sm" data-reset="${part}">Reset section</button></div>`;
+function buildPanel() {
+  $('secs').innerHTML = [
+    sec('scene', 'Scene', '<div class="tree" id="tree"></div>'),
+    sec('info', 'Info', '<div class="info" id="info"></div><div class="row r"><button id="apply-tex" class="btn sm" title="Put an image on the model, or on the selected object (or drop the image on the view)">Apply texture…</button><button id="remove" class="btn sm" title="Remove the model from the view">Remove</button></div>'),
+    sec('model', 'Model', `
+      <div class="row"><label for="up">Up axis</label><select id="up">${opt([['auto', 'Auto (from the file)'], ['y', 'Y up'], ['z', 'Z up'], ['-z', '−Z up'], ['x', 'X up']])}</select></div>
+      <div class="row"><label for="yaw">Facing</label><select id="yaw">${opt([['0', '0°'], ['90', '90°'], ['180', '180°'], ['270', '270°']])}</select></div>
+      <div class="row"><label for="units">File units</label><select id="units">${opt([['auto', 'Auto (by size)'], ['1', 'Meters'], ['0.01', 'Centimeters'], ['0.001', 'Millimeters'], ['0.0254', 'Inches']])}</select></div>
+      <div class="row"><label for="ground" title="Centred on the floor; off: where it is in the file">On the ground, centred</label><input id="ground" type="checkbox"></div>
+      <div class="row" title="Moves the model off the centre, in meters (in Lookdev the camera keeps looking at the centre)"><span>Offset (m)</span><span class="off3">${num('offx', 0.01, -1000, 1000)}${num('offy', 0.01, -1000, 1000)}${num('offz', 0.01, -1000, 1000)}</span></div>
+      <div class="row"><label for="shadow">Shadow catcher</label><input id="shadow" type="checkbox"></div>
+      <p class="note">The shadow catcher is a contact shadow in Raster (plus the shadows of the lights), and in Path trace an 18% grey floor with the real shadows.</p>
+      ${resetBtn('model')}`),
+    sec('env', 'Environment', `
+      <div class="seg" id="envseg"><button data-env="hdri" title="An HDRI: the library or one of yours">HDRI</button><button data-env="colors" title="A plain sky light from two colors: the sky above and the ground below">Sky colors</button><button data-env="phys" title="A physical sky (Preetham) with its sun">Physical sky</button></div>
+      <div id="env-hdri">
+        <div class="row"><label for="hdri">HDRI</label><select id="hdri">${opt(LK_HDRIS)}<option value="user" disabled>Your HDRI</option></select></div>
+        <div class="row"><span>Your HDRI</span><span><button class="btn sm" id="hdr-load">Load .hdr / .exr</button></span></div>
+        <div class="row" title="Most HDRIs are linear sRGB (Rec.709 primaries); ACEScg ones are converted"><label for="cs">Color space</label><select id="cs">${opt([['lin', 'Linear sRGB (Rec.709)'], ['acescg', 'ACEScg (AP1)']])}</select></div>
+        <div class="row"><label for="int">Intensity</label>${num('int', 0.05, 0, 20)}</div>
+      </div>
+      <div id="env-sky">
+        <div class="row"><label for="skyint">Sky light</label>${num('skyint', 0.05, 0, 20)}</div>
+        <div class="row" id="env-colors"><label>Sky / ground</label><span><input id="skycol" type="color"> <input id="gndcol" type="color"></span></div>
+        <div id="env-phys">
+          <div class="row"><label for="sunaz">Sun direction</label>${num('sunaz', 1, -360, 360, '°')}</div>
+          <div class="row"><label for="sunel">Sun height</label>${num('sunel', 0.5, -10, 90, '°')}</div>
+          <div class="row"><label for="sunint">Sun intensity</label>${num('sunint', 0.1, 0, 20)}</div>
+          <div class="row" title="Haze: 2 very clear, 3 clear, 6 to 10 hazy"><label for="skyt">Turbidity</label>${num('skyt', 0.1, 1.7, 10)}</div>
+          <div class="row"><label for="skyalb">Ground albedo</label>${num('skyalb', 0.01, 0, 1)}</div>
+        </div>
+      </div>
+      <div class="row"><label for="rot">Rotation</label>${num('rot', 1, -360, 360, '°')}</div>
+      <div class="row"><label for="bgmode">Background</label><select id="bgmode">${opt([['gradient', 'Gradient'], ['hdri', 'The HDRI / sky'], ['color', 'Color']])}</select></div>
+      <div class="row" id="bgc-row"><label for="bgc">Background color</label><input id="bgc" type="color"></div>
+      <div class="row"><label for="blur" title="Blur of the environment behind the model (Raster)">Blur</label>${num('blur', 0.05, 0, 1)}</div>
+      <div class="row"><label for="ev">Exposure</label>${num('ev', 0.1, -10, 10, 'EV')}</div>
+      <p class="note">Raster lights in ACEScg and Path trace in linear Rec.709; the Viewer takes it to the screen. HDRIs: <a href="https://polyhaven.com/hdris" target="_blank" rel="noopener">Poly Haven</a> (CC0), 512 px, for the light; load one of yours for a sharp background.</p>
+      ${resetBtn('env')}`),
+    sec('lights', 'Lights', `
+      <div class="llist" id="llist"></div>
+      <div id="lprops" hidden>
+        <div class="row"><label for="l-type">Type</label><select id="l-type">${opt([['area', 'Area'], ['spot', 'Spot'], ['point', 'Point'], ['dir', 'Directional']])}</select></div>
+        <div class="row"><label for="l-col">Color</label><input id="l-col" type="color"></div>
+        <div class="row" title="How much it lights the centre of the model, whatever its distance or size"><label for="l-int">Intensity</label>${num('l-int', 0.05, 0, 1000)}</div>
+        <div class="row"><label for="l-ev">Exposure</label>${num('l-ev', 0.1, -10, 10, 'EV')}</div>
+        <div class="row"><label for="l-az">Direction</label>${num('l-az', 1, -360, 360, '°')}</div>
+        <div class="row"><label for="l-el">Height</label>${num('l-el', 0.5, -90, 90, '°')}</div>
+        <div class="row" id="l-dist-r"><label for="l-dist">Distance</label>${num('l-dist', 0.01, 0.01, 1000, 'm')}</div>
+        <div class="row" id="l-size-r" title="Bigger is softer"><label for="l-size">Size</label>${num('l-size', 0.01, 0, 100, 'm')}</div>
+        <div class="row" id="l-ang-r"><label for="l-ang">Cone</label>${num('l-ang', 1, 1, 170, '°')}</div>
+        <div class="row" id="l-pen-r"><label for="l-pen">Penumbra</label>${num('l-pen', 0.01, 0, 1)}</div>
+        <div class="row" id="l-sh-r"><label for="l-sh">Shadows (Raster)</label><input id="l-sh" type="checkbox"></div>
+      </div>
+      <p class="note">The Light tool (L, on the left) adds them and places them: by highlight (click on the model where the highlight should be) or Move (drag to turn it around the model; Shift: distance). In Lookdev they turn with the light of the turntable, like the HDRI.</p>
+      ${resetBtn('lights')}`),
+    sec('pt', 'Path trace', `
+      <div class="row"><label for="spp">Samples</label>${num('spp', 1, 1, 100000)}</div>
+      <div class="row"><label for="bounces">Bounces</label>${num('bounces', 1, 1, 30)}</div>
+      <div class="row"><label for="dn">Denoise</label><input id="dn" type="checkbox"></div>
+      <div class="row"><label for="aa" title="Max quality and stills in Raster: renders averaged with the camera moved less than a pixel">Raster quality</label><select id="aa">${opt([['1', 'Interactive · 1'], ['8', 'Max quality · 8'], ['16', 'Max quality · 16'], ['32', 'Max quality · 32']])}</select></div>
+      ${resetBtn('pt')}`),
+    sec('refs', 'References', `
+      <div class="row"><label for="chrome">Chrome ball</label><input id="chrome" type="checkbox"></div>
+      <div class="row"><label for="grey">18% grey ball</label><input id="grey" type="checkbox"></div>
+      <div class="row"><label for="chart">ColorChecker</label><input id="chart" type="checkbox"></div>
+      <p class="note">The balls and the chart stay in the lower right corner of the frame.</p>
+      ${resetBtn('refs')}`, 'lk-only'),
+    sec('turn', 'Turntable &amp; camera', `
+      <p class="note">Fixed length: frames 1–${LK_OBJ} the camera and the light orbit the model together, frames ${LK_OBJ + 1}–${LK_N} the light alone turns 360°. <span id="turn-fps"></span></p>
+      <div class="row"><label for="dir">Direction</label><select id="dir">${opt([['ccw', 'Counter-clockwise'], ['cw', 'Clockwise']])}</select></div>
+      <div class="row"><label for="lens">Lens</label>${num('lens', 1, 4, 600, 'mm')}</div>
+      <div class="row"><label for="filmp">Film back</label><select id="filmp">${opt(LK_FILMS.map(([w, n]) => [String(w), n]))}<option value="custom">Custom</option></select></div>
+      <div class="row"><label for="film">Film width</label>${num('film', 0.01, 4, 80, 'mm')}</div>
+      <div class="row"><label for="elev">Camera height</label>${num('elev', 0.5, -30, 80, '°')}</div>
+      <div class="row"><label for="fill">Zoom</label>${num('fill', 0.01, 0.3, 2)}</div>
+      ${resetBtn('turn')}`, 'lk-only'),
+    sec('burn', 'Burn-in', `
+      <div class="row"><label for="burn">Preview on the view</label><input id="burn" type="checkbox"></div>
+      <div class="row"><label for="project">Project</label><input id="project" type="text" maxlength="60" placeholder="Project"></div>
+      <div class="row"><label for="artist">Artist</label><input id="artist" type="text" maxlength="60" placeholder="Name"></div>
+      <div class="fields" id="fields">${LK_FIELDS.map(([k, n]) => `<label><input type="checkbox" data-k="${k}"> ${n}</label>`).join('')}</div>
+      <div class="row"><label for="bars">Info bars</label>${num('bars', 0.05, 0, 1)}</div>
+      <div class="row"><label for="text">Text size</label><select id="text">${opt([['small', 'Small'], ['large', 'Large']])}</select></div>
+      <div class="row"><label for="font">Font</label><select id="font">${opt([['monitor', 'Monitor'], ['mono', 'Mono']])}</select></div>
+      <div class="row"><label for="align">Info align</label><select id="align">${opt([['left', 'Left'], ['center', 'Center'], ['right', 'Right']])}</select></div>
+      <div class="row"><label for="talign">Title align</label><select id="talign">${opt([['left', 'Left'], ['center', 'Center']])}</select></div>
+      ${resetBtn('burn')}`, 'lk-only'),
+    sec('pb', 'Playblast', `
+      <div class="row"><label for="pbsize">Size</label><select id="pbsize">${opt([['1080', '1080p (1920 × 1080)'], ['2160', 'UHD (3840 × 2160)'], ['720', '720p (1280 × 720)']])}</select></div>
+      <div class="row"><label for="pbq">Path trace quality</label><select id="pbq">${opt([['draft', 'Draft · 16 / 3'], ['preview', 'Preview · 64 / 4'], ['good', 'Good · 256 / 6'], ['final', 'Final · 1024 / 8'], ['tab', 'As in Path trace']])}</select></div>
+      <div class="row"><label for="start">First frame</label><input id="start" type="number" step="1" min="0" max="999999" data-noscrub="1"></div>
+      <div class="row"><label for="logo-on">Logo</label><input id="logo-on" type="checkbox"></div>
+      <div class="row"><span class="logo-pv" id="logo-pv"></span><span><button class="btn sm" id="logo-load">Your logo…</button> <button class="btn sm" id="logo-x" title="Back to the 3D Lite Fast icon">Default</button></span></div>
+      <div class="row"><label for="logo-c">Circle mask</label><input id="logo-c" type="checkbox"></div>
+      <div class="row"><label for="logo-p">Position</label><select id="logo-p">${opt([['left', 'Left'], ['center', 'Centre'], ['right', 'Right']])}</select></div>
+      <div class="row"><label for="logo-s">Logo size</label>${num('logo-s', 0.5, 2, 30, '%')}</div>
+      <p class="note">All ${LK_N} frames from the turntable camera, with the engine of the view and the burn-in. Still PNG saves the frame on the view, with the same size and quality.</p>
+      <div class="row r"><button class="btn sm" id="still2">Still PNG</button><button class="btn primary sm" id="pb2">Playblast</button></div>
+      ${resetBtn('pb')}`, 'lk-only'),
+  ].join('');
+  document.querySelectorAll('.sec > h2').forEach(h => h.addEventListener('click', (e) => {
+    if (e.target.closest('button')) return;
+    const s = h.parentElement; s.classList.toggle('closed'); P.closed[s.id] = s.classList.contains('closed'); savePrefs();
+  }));
+  const closedDef = { 's-pt': true, 's-burn': true, 's-pb': true, 's-lights': true, 's-model': true };
+  document.querySelectorAll('.sec').forEach(s => s.classList.toggle('closed', P.closed[s.id] ?? !!closedDef[s.id]));
+  enhanceNumbers(document);
+  fpsMenu($('p-fps'));
+}
+
+// ---------- lo que muestra cada control ----------
+function setVal(id, v) { const e = $(id); if (!e || document.activeElement === e || e.parentNode?.classList?.contains('scrubbing')) return; if (e.type === 'checkbox') e.checked = !!v; else e.value = v; }
+function syncUI() {
+  for (const [id, k] of [['int', 'int'], ['skyint', 'skyInt'], ['sunaz', 'sunAz'], ['sunel', 'sunEl'], ['sunint', 'sunInt'], ['skyt', 'skyT'], ['skyalb', 'skyAlb'], ['rot', 'rot'], ['blur', 'blur'], ['ev', 'ev'], ['ev-top', 'ev'],
+    ['spp', 'spp'], ['bounces', 'bounces'], ['lens', 'lens'], ['film', 'film'], ['elev', 'elev'], ['fill', 'fill'], ['v-lens', 'lens'], ['v-film', 'film'], ['v-elev', 'elev'], ['v-fill', 'fill'],
+    ['bars', 'bars'], ['start', 'start'], ['offx', 'offX'], ['offy', 'offY'], ['offz', 'offZ'], ['project', 'project'], ['artist', 'artist']]) setVal(id, P[k]);
+  for (const [id, k] of [['up', 'up'], ['yaw', 'yaw'], ['units', 'units'], ['cs', 'cs'], ['bgmode', 'bgMode'], ['dir', 'dir'], ['text', 'text'], ['font', 'font'], ['align', 'align'], ['talign', 'talign'], ['pbsize', 'pbSize'], ['pbq', 'pbQ'], ['viewxf', 'view'], ['nav', 'profile']]) setVal(id, String(P[k]));
+  for (const [id, k] of [['ground', 'ground'], ['shadow', 'shadow'], ['dn', 'dn'], ['chrome', 'chrome'], ['grey', 'grey'], ['chart', 'chart'], ['burn', 'burn'], ['logo-on', 'logo']]) setVal(id, P[k]);
+  setVal('aa', String(P.aa)); setVal('skycol', P.skyCol); setVal('gndcol', P.gndCol); setVal('bgc', P.bg);
+  const hv = P.hdri === 'user' && !ld.L.userHdri ? 'studio' : P.hdri; setVal('hdri', hv); setVal('hdri-q', P.env === 'hdri' ? hv : '');
+  setVal('filmp', LK_FILMS.some(f => f[0] === +P.film) ? String(+P.film) : 'custom');
+  document.querySelectorAll('#envseg button').forEach(b => b.classList.toggle('on', b.dataset.env === P.env));
+  $('env-hdri').hidden = P.env !== 'hdri'; $('env-sky').hidden = P.env === 'hdri'; $('env-colors').hidden = P.env !== 'colors'; $('env-phys').hidden = P.env !== 'phys';
+  $('bgc-row').hidden = P.bgMode !== 'color';
+  document.querySelectorAll('#fields input').forEach(i => { i.checked = !!P.fields[i.dataset.k]; });
+  $('e-raster').classList.toggle('on', P.engine === 'raster'); $('e-pt').classList.toggle('on', P.engine === 'pt');
+  $('pt-st').textContent = P.engine === 'pt' ? 'on' : 'off';
+  $('hq').classList.toggle('on', !!P.hq); $('hq').hidden = P.engine === 'pt';
+  $('lookdev').classList.toggle('on', !!P.lookdev); document.body.classList.toggle('lookdev', !!P.lookdev);
+  $('lkbar').hidden = !P.lookdev;
+  $('c-refs').classList.toggle('on', P.refsOn !== false); $('c-burn').classList.toggle('on', !!P.burn);
+  $('lm-hl').classList.toggle('on', P.lmode !== 'orb'); $('lm-orb').classList.toggle('on', P.lmode === 'orb');
+  setVal('p-fps', +(+P.fps).toFixed(3));
+  const dur = +(LK_N / (+P.fps || 24)).toFixed(2);
+  $('p-dur').textContent = `${dur} s`; $('turn-fps').textContent = `${+(+P.fps).toFixed(3)} fps, ${dur} s.`;
+  $('env-st').textContent = ld.envName();
+  $('model-st').textContent = M ? `${M.unit === 1 ? 'm' : ({ 0.01: 'cm', 0.001: 'mm', 0.0254: 'in' })[M.unit] || ''} · ${(M.upUsed || 'y').toUpperCase()} up` : '';
+  logoUI(); lightsUI(); turnUI(ld.frame());
+  $('timeline').hidden = !T || P.lookdev; $('turnbar').hidden = !P.lookdev;
+}
+function turnUI(f) {
+  $('p-f').value = f; $('p-n').textContent = ld.fno(f); $('p-end').textContent = ld.fno(LK_N);
+  $('p-pass').textContent = f <= LK_OBJ ? `Model turns · ${ld.fno(1)}–${ld.fno(LK_OBJ)}` : `Light turns · ${ld.fno(LK_OBJ + 1)}–${ld.fno(LK_N)}`;
+}
+function lightsUI() {
+  const n = P.lights.length, L = ld.L;
+  $('lights-st').textContent = n ? `${n} light${n > 1 ? 's' : ''}` : 'none';
+  const name = (t) => ({ area: 'Area', spot: 'Spot', point: 'Point', dir: 'Directional' })[t] || t;
+  $('llist').innerHTML = P.lights.map((li, i) => `<div class="li${i === L.lsel ? ' on' : ''}" data-i="${i}"><i style="background:${li.col}"></i><b>${i + 1} · ${name(li.type)}</b><span class="note">${(+li.int).toFixed(2)}${li.ev ? ` ${li.ev > 0 ? '+' : ''}${(+li.ev).toFixed(1)} EV` : ''} · ${Math.round(li.az)}° / ${Math.round(li.el)}°</span><button class="btn sm" data-ldel="${i}" title="Remove this light">×</button></div>`).join('') || '<p class="note">No lights: the environment lights the model. Add them with the Light tool (L).</p>';
+  const li = P.lights[L.lsel]; $('lprops').hidden = !li;
+  if (!li) return;
+  setVal('l-type', li.type); setVal('l-col', li.col); setVal('l-int', li.int); setVal('l-ev', li.ev); setVal('l-az', Math.round(li.az * 10) / 10); setVal('l-el', Math.round(li.el * 10) / 10);
+  setVal('l-dist', +(li.d * L.r).toFixed(3)); setVal('l-size', li.size); setVal('l-ang', li.ang); setVal('l-pen', li.pen); setVal('l-sh', li.sh);
+  $('l-dist-r').hidden = li.type === 'dir'; $('l-size-r').hidden = li.type === 'dir';
+  $('l-ang-r').hidden = $('l-pen-r').hidden = li.type !== 'spot'; $('l-sh-r').hidden = li.type === 'area';
+}
+function logoUI() {
+  setVal('logo-c', logo.circle); setVal('logo-p', logo.pos); setVal('logo-s', logo.size);
+  const pv = $('logo-pv'); pv.classList.toggle('circle', !!logo.circle);
+  pv.style.backgroundImage = `url("${logo.src || 'img/logo.png'}")`;
+  $('logo-x').disabled = logoIsDefault();
+}
+
+// lo que tiene que rehacer cada cambio
+function changed(kind) {
+  savePrefs(); syncUI();
+  if (kind === 'env') { ld.env(); if (P.engine === 'pt') ld.ptRebuild(); ld.dirty(); }
+  else if (kind === 'envbuild') ld.envBuild();
+  else if (kind === 'place') { ld.place(); layoutGrid(); if (!P.lookdev) frameAll(); updateInfo(); }
+  else if (kind === 'cam') { ld.camApply(); ld.moved(); }
+  else if (kind === 'refs') { ld.refsPlace(); ld.shadowVis(); ld.dirty(); }
+  else if (kind === 'pt') { const t = ld.L.tracer; if (t) { t.bounces = P.bounces; t.reset(); } ld.dirty(); }
+  else ld.dirty();
+}
+function bindPanel() {
+  const bindNum = (id, k, kind, min, max) => $(id).addEventListener('change', () => { const v = +$(id).value; P[k] = Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : LK_DEF[k]; changed(kind); });
+  bindNum('int', 'int', 'env', 0, 20); bindNum('rot', 'rot', 'env', -360, 360); bindNum('blur', 'blur', 'env', 0, 1); bindNum('ev', 'ev', 'view', -10, 10); bindNum('ev-top', 'ev', 'view', -10, 10);
+  bindNum('skyint', 'skyInt', 'envbuild', 0, 20); bindNum('sunaz', 'sunAz', 'envbuild', -360, 360); bindNum('sunel', 'sunEl', 'envbuild', -10, 90);
+  bindNum('sunint', 'sunInt', 'envbuild', 0, 20); bindNum('skyt', 'skyT', 'envbuild', 1.7, 10); bindNum('skyalb', 'skyAlb', 'envbuild', 0, 1);
+  bindNum('spp', 'spp', 'pt', 1, 100000); bindNum('bounces', 'bounces', 'pt', 1, 30);
+  for (const p of ['', 'v-']) { bindNum(p + 'lens', 'lens', 'cam', 4, 600); bindNum(p + 'film', 'film', 'cam', 4, 80); bindNum(p + 'elev', 'elev', 'cam', -30, 80); bindNum(p + 'fill', 'fill', 'cam', 0.3, 2); }
+  bindNum('bars', 'bars', 'burn', 0, 1);
+  for (const a of ['x', 'y', 'z']) bindNum('off' + a, 'off' + a.toUpperCase(), 'place', -1000, 1000);
+  $('start').addEventListener('change', () => { const v = Math.round(+$('start').value); P.start = Number.isFinite(v) ? Math.max(0, Math.min(999999, v)) : LK_DEF.start; changed('burn'); });
+  $('p-fps').addEventListener('change', () => { const v = +$('p-fps').value; P.fps = Number.isFinite(v) && v >= 1 && v <= 240 ? +v.toFixed(3) : LK_DEF.fps; changed('burn'); });
+  const bindSel = (id, k, kind) => $(id).addEventListener('change', () => { P[k] = $(id).value; changed(kind); });
+  bindSel('viewxf', 'view', 'view'); bindSel('up', 'up', 'place'); bindSel('yaw', 'yaw', 'place'); bindSel('units', 'units', 'place'); bindSel('dir', 'dir', 'cam');
+  bindSel('cs', 'cs', 'envbuild'); bindSel('bgmode', 'bgMode', 'env');
+  bindSel('text', 'text', 'burn'); bindSel('font', 'font', 'burn'); bindSel('align', 'align', 'burn'); bindSel('talign', 'talign', 'burn'); bindSel('pbsize', 'pbSize', 'none'); bindSel('pbq', 'pbQ', 'none');
+  $('aa').addEventListener('change', () => { P.aa = +$('aa').value || 1; changed('view'); });
+  $('filmp').addEventListener('change', () => { if ($('filmp').value !== 'custom') { P.film = +$('filmp').value; changed('cam'); } });
+  const bindChk = (id, k, kind) => $(id).addEventListener('change', () => { P[k] = $(id).checked; changed(kind); });
+  bindChk('ground', 'ground', 'place'); bindChk('shadow', 'shadow', 'refs'); bindChk('dn', 'dn', 'pt');
+  bindChk('chrome', 'chrome', 'refs'); bindChk('grey', 'grey', 'refs'); bindChk('chart', 'chart', 'refs'); bindChk('burn', 'burn', 'refs'); bindChk('logo-on', 'logo', 'burn');
+  $('bgc').addEventListener('input', () => { P.bg = $('bgc').value; changed('env'); });
+  for (const [id, k] of [['skycol', 'skyCol'], ['gndcol', 'gndCol']]) $(id).addEventListener('input', () => { P[k] = $(id).value; changed('envbuild'); });
+  document.querySelectorAll('#envseg button').forEach(b => b.onclick = () => { P.env = b.dataset.env; changed('envbuild'); });
+  for (const id of ['project', 'artist']) $(id).addEventListener('input', () => { P[id] = $(id).value.slice(0, 60); savePrefs(); ld.dirty(); });
+  $('fields').addEventListener('change', e => { const k = e.target.dataset.k; if (k) { P.fields[k] = e.target.checked; savePrefs(); ld.refsPlace(); ld.dirty(); } });
+  const pickHdri = (v) => { if (!v) return; P.hdri = v; P.env = 'hdri'; savePrefs(); syncUI(); ld.loadHdri(v).catch(e => toast('Could not load the HDRI: ' + e.message, true)); };
+  $('hdri').addEventListener('change', () => pickHdri($('hdri').value));
+  $('hdri-q').addEventListener('change', () => pickHdri($('hdri-q').value));
+  $('hdr-load').onclick = () => $('hdr-input').click();
+  $('hdr-input').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) await loadUserHdri(f); };
+  // luces
+  $('llist').addEventListener('click', e => {
+    const del = e.target.closest('[data-ldel]');
+    if (del) { P.lights.splice(+del.dataset.ldel, 1); ld.L.lsel = Math.min(ld.L.lsel, P.lights.length - 1); savePrefs(); ld.lightsBuild(); return; }
+    const it = e.target.closest('[data-i]'); if (it) { ld.L.lsel = +it.dataset.i; lightsUI(); ld.overlay(); }
+  });
+  const cur = () => P.lights[ld.L.lsel];
+  const lnum = (id, k, mn, mx, f = (v) => v) => $(id).addEventListener('change', () => { const li = cur(); if (!li) return; const v = +$(id).value; if (Number.isFinite(v)) li[k] = f(Math.min(mx, Math.max(mn, v))); ld.lightsMoved(); });
+  lnum('l-int', 'int', 0, 1000); lnum('l-ev', 'ev', -10, 10); lnum('l-az', 'az', -360, 360); lnum('l-el', 'el', -90, 90);
+  lnum('l-dist', 'd', 0.01, 1000, (v) => v / Math.max(ld.L.r, 0.01)); lnum('l-size', 'size', 0, 100); lnum('l-ang', 'ang', 1, 170); lnum('l-pen', 'pen', 0, 1);
+  $('l-col').addEventListener('input', () => { const li = cur(); if (li) { li.col = $('l-col').value; ld.lightsMoved(); } });
+  $('l-sh').addEventListener('change', () => { const li = cur(); if (li) { li.sh = $('l-sh').checked; ld.lightsMoved(); } });
+  $('l-type').addEventListener('change', () => { const li = cur(); if (li) { li.type = $('l-type').value; savePrefs(); ld.lightsBuild(); } });
+  document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { if (!M) { toast('Open a model first'); return; } ld.lightAdd(b.dataset.add); });
+  $('lm-hl').onclick = () => { P.lmode = 'hl'; savePrefs(); syncUI(); hint(); };
+  $('lm-orb').onclick = () => { P.lmode = 'orb'; savePrefs(); syncUI(); hint(); };
+  // logo
+  $('logo-load').onclick = () => $('logo-input').click();
+  $('logo-input').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { await logoSet(f); logoUI(); } catch (err) { toast(err.message, true); } };
+  $('logo-x').onclick = () => { logoReset(); logoUI(); };
+  $('logo-c').onchange = (e) => { logo.circle = e.target.checked; logoSave(); logoUI(); };
+  $('logo-p').onchange = (e) => { logo.pos = e.target.value; logoSave(); };
+  $('logo-s').onchange = (e) => { const v = +e.target.value; logo.size = Number.isFinite(v) ? Math.min(30, Math.max(2, v)) : 7; logoSave(); };
+  onLogo(() => { logoUI(); ld.dirty(); });
+  // reset de cada sección
+  document.querySelectorAll('[data-reset]').forEach(b => b.onclick = () => resetPart(b.dataset.reset));
+  // otros
+  $('apply-tex').onclick = () => { if (!M) { toast('Open a model first', true); return; } $('tex-input').click(); };
+  $('tex-input').onchange = () => { const fs = [...$('tex-input').files]; $('tex-input').value = ''; if (fs.length) applyImages(fs.map(f => entryFromFile(f)), selected && selected !== M.object ? [selected] : null); };
+  $('remove').onclick = () => { clearModel(); document.title = '3D Lite Fast'; desktop.setTitle('3D Lite Fast'); };
+  $('still2').onclick = $('p-still').onclick = () => ld.still();
+  $('pb2').onclick = $('p-pb').onclick = () => playblast();
+}
+function resetPart(part) {
+  for (const k of LK_RESET[part] || []) P[k] = lkClone(LK_DEF[k]);
+  if (part === 'lights') ld.L.lsel = -1;
+  savePrefs(); syncUI();
+  if (part === 'env') ld.envBuild();
+  else if (part === 'lights') ld.lightsBuild();
+  else if (part === 'model') changed('place');
+  else if (part === 'turn') changed('cam');
+  else if (part === 'refs') changed('refs');
+  else if (part === 'pt') changed('pt');
+  else changed('burn');
+  toast(`${({ model: 'Model', env: 'Environment', lights: 'Lights', turn: 'Turntable & camera', refs: 'References', pt: 'Path trace', burn: 'Burn-in', pb: 'Playblast' })[part]} back to its defaults`);
+}
+async function loadUserHdri(file) {
+  try {
+    const name = await ld.loadUserHdri(file);
+    for (const sel of [$('hdri'), $('hdri-q')]) { const o = sel.querySelector('option[value="user"]'); o.disabled = false; o.textContent = 'Yours: ' + name; }
+    syncUI(); toast('HDRI: ' + file.name);
+  } catch (e) { console.error(e); toast('Could not read ' + file.name, true); }
+}
+
+// ---------- modo Lookdev ----------
+function setLookdev(on) {
+  P.lookdev = !!on; savePrefs();
+  if (!on) ld.play(false);
+  ld.L.free = false; $('back').hidden = true; frameEl.classList.remove('free');
+  if (!on && M) frameAll();
+  if (selected) selBox.visible = !on;
+  syncUI(); applyGrid(); ld.env(); ld.refsPlace(); ld.fit(); hint();
+  if (P.engine === 'pt' && ld.L.ptBuilt) ld.ptRebuild();
+}
+
+// ---------- playblast ----------
+const pbUI = {
+  open: (info) => { $('pbdlg').hidden = false; $('pb-save').hidden = $('pb-video').hidden = true; $('pb-x').textContent = 'Cancel'; $('pb-bar').style.width = '0'; $('pb-st').textContent = 'Starting…'; $('pb-info').textContent = info; },
+  progress: (f, t) => { $('pb-bar').style.width = (f * 100).toFixed(1) + '%'; $('pb-st').textContent = t; },
+  done: (url, info) => { const v = $('pb-video'); if (v.src !== url) { v.src = url; v.hidden = false; v.play().catch(() => {}); } $('pb-save').hidden = false; $('pb-st').textContent = info; $('pb-x').textContent = 'Close'; },
+  fail: (t) => { $('pb-st').textContent = t; $('pb-x').textContent = 'Close'; },
+};
+function playblast() { if (!P.lookdev) { setLookdev(true); } ld.playblast(pbUI); }
+
+// ---------- barra, teclado, soltar ----------
 function bindUI() {
   $('version').textContent = 'v' + VERSION;
-  // abrir
   const input = $('file-input');
   $('open').onclick = async () => {
     if (desktop.available) { const paths = await desktop.pickFiles(); if (paths?.length) openEntries(await desktop.entries(paths)); return; }
@@ -595,64 +771,73 @@ function bindUI() {
   };
   input.onchange = () => { const fs = [...input.files]; input.value = ''; if (fs.length) openEntries(fs.map(f => entryFromFile(f))); };
   $('empty-open').onclick = () => $('open').click();
-  // Apply texture…: una imagen sobre el modelo o lo seleccionado
-  const texIn = $('tex-input');
-  $('apply-tex').onclick = () => { if (!M) { toast('Open a model first', true); return; } texIn.click(); };
-  texIn.onchange = () => { const fs = [...texIn.files]; texIn.value = ''; if (fs.length) applyImages(fs.map(f => entryFromFile(f)), selected && selected !== M.object ? [selected] : null); };
-
-  // modos
-  document.querySelectorAll('#modes button').forEach(b => b.onclick = () => { prefs.mode = b.dataset.mode; savePrefs(); applyMode(); });
-  // HDRI
-  const env = $('env');
-  env.innerHTML = HDRIS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('');
-  env.value = HDRIS.some(h => h[0] === prefs.env) ? prefs.env : 'studio';
-  prefs.env = env.value;
-  env.onchange = () => { prefs.env = env.value; savePrefs(); applyEnv(); };
-  const bg = $('bg'); bg.value = prefs.bg;
-  bg.onchange = () => { prefs.bg = bg.value; savePrefs(); applyBackground(); };
-  const view_ = $('viewxf'); view_.value = prefs.view;
-  view_.onchange = () => { prefs.view = view_.value; savePrefs(); applyView(); };
-  dragNumber($('ev'), () => prefs.ev, (v) => { prefs.ev = Math.round(Math.max(-8, Math.min(8, v)) * 10) / 10; applyView(); }, 0.02, savePrefs, () => { prefs.ev = 0; applyView(); savePrefs(); });
-  dragNumber($('rot'), () => prefs.envRot, (v) => { prefs.envRot = ((Math.round(v) % 360) + 360) % 360; $('rot-v').textContent = prefs.envRot + '°'; scene.environmentRotation.y = scene.backgroundRotation.y = prefs.envRot * Math.PI / 180; redraw(); }, 1, savePrefs, () => { prefs.envRot = 0; $('rot-v').textContent = '0°'; scene.environmentRotation.y = scene.backgroundRotation.y = 0; redraw(); savePrefs(); });
-  $('rot-v').textContent = prefs.envRot + '°';
-  // piso
-  const tg = (id, key, fn) => { const b = $(id); b.classList.toggle('on', !!prefs[key]); b.onclick = () => { prefs[key] = !prefs[key]; b.classList.toggle('on', prefs[key]); savePrefs(); fn(); }; };
-  tg('grid', 'grid', applyGround);
-  tg('shadow', 'shadow', applyGround);
-  tg('ground', 'ground', () => place(true));
-  // eje arriba
-  const up = $('up'); up.value = prefs.up; up.onchange = () => { prefs.up = up.value; savePrefs(); place(true); };
-  // navegación
-  const nav = $('nav'); nav.innerHTML = PROFILES.map(p => `<option value="${p}">${PROFILE_NAMES[p]}</option>`).join('');
-  nav.value = prefs.profile; const hint = () => { $('hint').textContent = PROFILE_HINTS[prefs.profile] + ' · RMB + WASD fly · F frame'; };
-  nav.onchange = () => { prefs.profile = nav.value; savePrefs(); hint(); view.focus(); }; hint();
-  $('frame').onclick = () => frameSelection();
-  $('panel-toggle').onclick = () => { prefs.panel = !prefs.panel; savePrefs(); document.body.classList.toggle('no-panel', !prefs.panel); };
-  document.body.classList.toggle('no-panel', !prefs.panel);
-  // timeline
+  document.querySelectorAll('#modes button').forEach(b => b.onclick = () => { P.mode = b.dataset.mode; savePrefs(); applyMode(); });
+  $('viewxf').innerHTML = R3_VIEWS.map(([v, n]) => `<option value="${v}">${n}</option>`).join('');
+  $('hdri-q').innerHTML = `<option value="" disabled>${'—'}</option>` + LK_HDRIS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('') + '<option value="user" disabled>Your HDRI</option>';
+  $('nav').innerHTML = PROFILES.map(p => `<option value="${p}">${PROFILE_NAMES[p]}</option>`).join('');
+  $('nav').onchange = () => { P.profile = $('nav').value; savePrefs(); hint(); view.focus(); };
+  $('grid').onclick = () => { P.grid = !P.grid; savePrefs(); applyGrid(); };
+  $('lookdev').onclick = () => setLookdev(!P.lookdev);
+  $('e-raster').onclick = () => { ld.engine('raster'); syncUI(); applyGrid(); };
+  $('e-pt').onclick = () => { ld.engine('pt'); syncUI(); applyGrid(); };
+  $('gpux').onclick = () => ld.gpuClear();
+  $('hq').onclick = () => { P.hq = !P.hq; savePrefs(); syncUI(); ld.dirty(); };
+  $('still-top').onclick = () => ld.still();
+  $('back').onclick = () => ld.back();
+  $('c-refs').onclick = () => { P.refsOn = P.refsOn === false; changed('refs'); };
+  $('c-burn').onclick = () => { P.burn = !P.burn; changed('refs'); };
+  $('panel-toggle').onclick = () => { P.panel = !P.panel; savePrefs(); document.body.classList.toggle('no-panel', !P.panel); };
+  document.body.classList.toggle('no-panel', !P.panel);
+  // herramientas
+  $('t-nav').onclick = () => setTool('nav'); $('t-meas').onclick = () => setTool(curTool === 'measure' ? 'nav' : 'measure');
+  $('t-light').onclick = () => setTool(curTool === 'light' ? 'nav' : 'light'); $('t-pix').onclick = () => setTool(curTool === 'pixel' ? 'nav' : 'pixel');
+  $('t-reset').onclick = resetView;
+  $('mx').onclick = () => { ld.L.mA = ld.L.mB = null; ld.overlay(); };
+  $('px-x').onclick = () => { if (ld.L.px) ld.L.px.a = ld.L.px.b = null; ld.pxUI(); ld.overlay(); };
+  $('px-sp').value = P.pxSpace; $('px-sp').onchange = () => { P.pxSpace = $('px-sp').value; savePrefs(); ld.pxUI(); };
+  canvas.addEventListener('pointerleave', () => ld.pxLeave());
+  // barras de play
   $('tl-play').onclick = () => setPlaying(!T?.playing);
   $('tl-first').onclick = () => { setPlaying(false); seekFrame(0); };
   $('tl-last').onclick = () => { setPlaying(false); seekFrame(1e9); };
   $('tl-slider').oninput = (e) => { setPlaying(false); seekFrame(+e.target.value); };
+  $('p-play').onclick = () => ld.play();
+  $('p-first').onclick = () => { ld.play(false); ld.setFrame(1); };
+  $('p-f').addEventListener('input', () => { ld.play(false); ld.setFrame(+$('p-f').value); });
+  $('pb-x').onclick = () => { if (ld.L.pbBusy) ld.cancelPb(); else { $('pbdlg').hidden = true; $('pb-video').pause(); } };
+  $('pb-save').onclick = async () => { $('pb-st').textContent = await ld.pbSaveAgain(); };
 
-  // teclado
   window.addEventListener('keydown', (e) => {
-    if (e.target.closest('input,select,textarea')) return;
+    if (!$('pbdlg').hidden) { if (e.key === 'Escape') $('pb-x').click(); return; }
+    const t = e.target;
+    if (t.closest && t.closest('input:not([type=checkbox]):not([type=range]),select,textarea')) return;
+    if (navCtl?.isDragging()) return; // volando con WASD
     const k = e.key.toLowerCase();
     if ((e.ctrlKey || e.metaKey) && k === 'o') { e.preventDefault(); $('open').click(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (k === 'f') frameSelection();
-    else if (k === 'a') { select(null); frameSelection(); }
-    else if (k === '1' || k === '2' || k === '3' || k === '4') { prefs.mode = ['lit', 'clay', 'wire', 'uv'][+k - 1]; savePrefs(); applyMode(); }
-    else if (k === 'g' && !navDragging()) $('grid').click();
+    if (k === 'f') { if (P.lookdev && ld.isFree()) ld.back(); else if (!P.lookdev) frameAll(); }
+    else if (k === 'a' && !P.lookdev) { select(null); frameAll(); }
+    else if (k >= '1' && k <= '5') { P.mode = ['lit', 'flat', 'clay', 'wire', 'uv'][+k - 1]; savePrefs(); applyMode(); }
+    else if (k === 'g' && !navCtl?.isDragging()) $('grid').click();
     else if (k === 'p') $('panel-toggle').click();
-    else if (k === ' ' && prefs.profile !== 'houdini' && T) { e.preventDefault(); setPlaying(!T.playing); }
-    else if (k === 'arrowright' && T) seekFrame(+$('tl-slider').value + 1);
-    else if (k === 'arrowleft' && T) seekFrame(+$('tl-slider').value - 1);
-    else if (k === 'escape') { if (selected) select(null); else if (desktop.available) desktop.close(); }
+    else if (k === 't') setLookdev(!P.lookdev);
+    else if (k === 'n') setTool('nav');
+    else if (k === 'm') setTool(curTool === 'measure' ? 'nav' : 'measure');
+    else if (k === 'l' && !navCtl?.isDragging()) setTool(curTool === 'light' ? 'nav' : 'light');
+    else if (k === 'i') setTool(curTool === 'pixel' ? 'nav' : 'pixel');
+    else if ((k === 'delete' || k === 'backspace') && curTool === 'light' && P.lights[ld.L.lsel]) { P.lights.splice(ld.L.lsel, 1); ld.L.lsel = P.lights.length - 1; savePrefs(); ld.lightsBuild(); }
+    else if (k === ' ' && P.profile !== 'houdini') { e.preventDefault(); if (P.lookdev) ld.play(); else if (T) setPlaying(!T.playing); }
+    else if (k === 'home') { if (P.lookdev) { ld.play(false); ld.setFrame(1); } else if (T) seekFrame(0); }
+    else if (k === 'arrowright' || k === 'arrowleft') {
+      const d = k === 'arrowright' ? 1 : -1;
+      if (P.lookdev) { ld.play(false); ld.setFrame(ld.frame() + d); } else if (T) seekFrame(+$('tl-slider').value + d);
+    } else if (k === 'escape') {
+      const r = ld.escape();
+      if (r === 'tool') setTool('nav');
+      else if (!r) { if (selected) select(null); else if (desktop.available) desktop.close(); }
+    }
   });
 
-  // soltar archivos (navegador; la app de escritorio usa las rutas del sistema, ver desktop.js)
   const drop = $('drop');
   let dragDepth = 0;
   window.addEventListener('dragenter', (e) => { if (!e.dataTransfer?.types?.includes('Files')) return; e.preventDefault(); dragDepth++; drop.hidden = false; });
@@ -664,32 +849,22 @@ function bindUI() {
     openEntries(await entriesFromDrop(e.dataTransfer));
   });
 }
-const navDragging = () => navCtl?.isDragging();
-
-// número que se arrastra de costado (como Camera Pin); doble click lo vuelve al valor por defecto
-function dragNumber(el, get, set, step, done, reset) {
-  let x0 = 0, v0 = 0, moved = false;
-  el.addEventListener('pointerdown', (e) => {
-    x0 = e.clientX; v0 = get(); moved = false; el.setPointerCapture(e.pointerId); el.classList.add('drag');
-    const move = (ev) => { const d = ev.clientX - x0; if (Math.abs(d) > 2) moved = true; set(v0 + d * step * (ev.shiftKey ? 0.2 : 1)); };
-    const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.classList.remove('drag'); done?.(); };
-    el.addEventListener('pointermove', move); el.addEventListener('pointerup', up);
-  });
-  el.addEventListener('dblclick', () => reset?.());
+function resetView() {
+  if (P.lookdev) { for (const k of ['lens', 'elev', 'fill']) P[k] = LK_DEF[k]; ld.L.free = false; ld.back(); $('back').hidden = true; frameEl.classList.remove('free'); changed('cam'); }
+  else { select(null); frameAll(); }
 }
 
-// ---------- actualizaciones ----------
-// Como VFX Explorer: cada día (10 s después de abrir, sin trabar nada) pregunta a GitHub si hay un release más nuevo;
-// si hay, un aviso con Update and restart. Click en la versión: chequea ahora. Sin conexión no pasa nada.
+// ---------- actualizaciones (app de escritorio) ----------
 let offer = null;
 async function initUpdates() {
   if (!desktop.available) return;
   const info = await desktop.info().catch(() => null);
   if (info?.version) $('version').textContent = 'v' + info.version;
+  $('version').title = 'Check for updates';
   $('version').onclick = () => checkUpdates(true);
-  $('up-auto').checked = prefs.autoUpdate;
-  $('up-auto').onchange = () => { prefs.autoUpdate = $('up-auto').checked; savePrefs(); };
-  $('up-later').onclick = () => { if (offer) { prefs.updateSkip = offer.version; savePrefs(); } $('update').hidden = true; };
+  $('up-auto').checked = P.autoUpdate;
+  $('up-auto').onchange = () => { P.autoUpdate = $('up-auto').checked; savePrefs(); };
+  $('up-later').onclick = () => { if (offer) { P.updateSkip = offer.version; savePrefs(); } $('update').hidden = true; };
   $('up-go').onclick = async () => {
     if (!offer) return;
     $('up-go').disabled = $('up-later').disabled = true; $('update').querySelector('.bar').hidden = false;
@@ -701,14 +876,14 @@ async function initUpdates() {
       $('up-sub').textContent = ''; toast(String(e), true);
     }
   };
-  if (prefs.autoUpdate && Date.now() - (prefs.updateChecked || 0) > 20 * 3600e3) setTimeout(() => checkUpdates(false), 10000);
+  if (P.autoUpdate && Date.now() - (P.updateChecked || 0) > 20 * 3600e3) setTimeout(() => checkUpdates(false), 10000);
 }
 async function checkUpdates(manual) {
   try {
     const o = await desktop.checkUpdate();
-    prefs.updateChecked = Date.now(); savePrefs();
+    P.updateChecked = Date.now(); savePrefs();
     if (!o) { if (manual) toast('3D Lite Fast is up to date'); return; }
-    if (!manual && prefs.updateSkip === o.version) return;
+    if (!manual && P.updateSkip === o.version) return;
     offer = o;
     $('up-t').textContent = `3D Lite Fast ${o.version} is available`;
     $('up-sub').textContent = `(you have ${o.current})`;
@@ -719,15 +894,20 @@ async function checkUpdates(manual) {
 // ---------- arranque ----------
 let navCtl = null;
 async function boot() {
-  bindUI();
-  navCtl = attachNavigation(view, rig, { getProfile: () => prefs.profile, onChange: redraw, onClick: pick });
-  applyView(); applyMode();
-  layoutGround(new THREE.Vector3(1, 1, 1), new THREE.Vector3());
-  await applyEnv();
-  resize();
+  buildPanel(); bindUI(); bindPanel();
+  navCtl = attachNavigation(canvas, rig, {
+    getProfile: () => P.profile, onChange: () => ld.moved(), onClick: (e) => { if (curTool === 'nav') pick(e); },
+    onStart: () => { if (P.lookdev) ld.goFree(); },
+    tool: { down: (e) => ld.toolDown(e), move: (e) => ld.toolMove(e), up: (e) => ld.toolUp(e) },
+  });
+  canvas.addEventListener('pointerdown', () => view.focus());
+  layoutGrid(); syncUI(); applyMode(); setTool('nav'); updateInfo();
+  ld.fit();
   requestAnimationFrame(tick);
+  ld.loadHdri(P.hdri).catch(e => toast('Could not load the HDRI: ' + e.message, true));
+  ld.lightsBuild();
   await desktop.init({ open: (entries) => openEntries(entries), toast });
   initUpdates();
-  window.__lite = { openEntries, scene, renderer, get model() { return M; }, prefs, seekFrame, setPlaying, rig, redraw };
+  window.__lite = { openEntries, scene, renderer, get model() { return M; }, P, seekFrame, setPlaying, rig, ld, setLookdev, setTool, select, applyMode, redraw };
 }
 boot();

@@ -44,3 +44,7 @@ desktop.applyUpdate = async function (offer, onProgress) {
   try { await T.core.invoke('apply_update', { url: offer.url, size: offer.size, digest: offer.digest ?? null }); }
   finally { un(); }
 };
+desktop.saveFile = async function (blob, name) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  return T.core.invoke('save_file', bytes, { headers: { 'x-name': encodeURIComponent(name) } });
+};

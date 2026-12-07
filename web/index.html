@@ -9,6 +9,9 @@
 <script type="importmap">{ "imports": {
   "three": "./vendor/three/build/three.module.js",
   "three/addons/": "./vendor/three/addons/",
+  "three/examples/jsm/": "./vendor/three/addons/",
+  "three-mesh-bvh": "./vendor/three-mesh-bvh/build/index.module.js",
+  "three-gpu-pathtracer": "./vendor/three-gpu-pathtracer/build/index.module.js",
   "alembic-web": "./vendor/alembic/alembic-web.js"
 } }</script>
 <link rel="modulepreload" href="vendor/three/build/three.module.js">
@@ -16,46 +19,88 @@
 </head>
 <body>
 <header class="appbar">
-  <div class="brand"><span class="dot"></span>3D Lite Fast <span id="version" class="ver" title="Check for updates"></span></div>
+  <div class="brand"><img src="img/logo.png" alt="" class="logo">3D Lite Fast <span id="version" class="ver"></span></div>
   <button id="open" class="btn primary" title="Open a model (Ctrl+O)">Open…</button>
-  <div class="sep"></div>
-  <div id="modes" class="seg" title="Display (1–4)">
-    <button data-mode="lit">Lit</button><button data-mode="clay">Clay</button><button data-mode="wire">Wire</button><button data-mode="uv">UV</button>
+  <span class="sep"></span>
+  <div id="modes" class="seg" title="Display (1–5)">
+    <button data-mode="lit" title="Lit: the materials of the file, lit by the environment and the lights (1)">Lit</button>
+    <button data-mode="flat" title="Flat (unlit): the texture or the vertex colors as they are, like 3D Camera Pin; for scans (2)">Flat</button>
+    <button data-mode="clay" title="Clay: a grey material on the whole model (3)">Clay</button>
+    <button data-mode="wire" title="Wireframe (4)">Wire</button>
+    <button data-mode="uv" title="UV checker: a lettered grid to read the UV layout (5)">UV</button>
   </div>
-  <div class="sep"></div>
-  <label class="fld" title="Environment light">HDRI <select id="env"></select></label>
-  <span id="rot" class="num" title="HDRI rotation: drag sideways · double click resets">ROT <b id="rot-v">0°</b></span>
-  <span id="ev" class="num" title="Exposure in stops: drag sideways (Shift finer) · double click resets">EV <b id="ev-v">0.0</b></span>
-  <label class="fld" title="Background">BG <select id="bg">
-    <option value="gradient">Gradient</option><option value="hdri">HDRI</option><option value="grey">Grey 18%</option><option value="black">Black</option>
-  </select></label>
-  <label class="fld" title="View transform">View<select id="viewxf">
-    <option value="aces">ACES</option><option value="agx">AgX</option><option value="neutral">Neutral</option><option value="raw">Raw</option>
-  </select></label>
-  <div class="sep"></div>
+  <span class="sep"></span>
+  <button id="lookdev" class="btn tog" title="Lookdev (T): 16:9 frame, turntable camera, references, burn-in, Still PNG and Playblast, like the Lookdev of 3D Camera Pin">Lookdev</button>
+  <span class="sep"></span>
+  <div class="seg" title="Engine">
+    <button id="e-raster" title="Raster: fast; the shadow under the model is a contact shadow">Raster</button>
+    <button id="e-pt" title="Path trace: light that really bounces and real shadows; it fills in while the view is still">Path trace</button>
+  </div>
+  <button id="gpux" class="btn icon" title="Clear GPU cache (the path tracer scene)" disabled>⌫</button>
+  <button id="hq" class="btn tog" title="Max quality (Raster): while the view is still, it renders again and again with the camera moved less than a pixel and averages them">Max quality</button>
+  <label class="fld" title="Viewer: how the render goes to the screen (Raster works in ACEScg, Path trace in linear Rec.709)">View<select id="viewxf"></select></label>
+  <label class="fld">EV<input id="ev-top" class="mini" type="number" step="0.1" min="-10" max="10" title="Exposure in stops, before the Viewer: drag sideways"></label>
+  <label class="fld" title="Environment light">HDRI<select id="hdri-q"></select></label>
+  <span class="grow"></span>
   <button id="grid" class="btn tog" title="Grid (G)">Grid</button>
-  <button id="shadow" class="btn tog" title="Contact shadow">Shadow</button>
-  <button id="ground" class="btn tog" title="Place the model centred on the ground (off: its position in the file)">Ground</button>
-  <label class="fld" title="Up axis of the file">Up <select id="up"><option value="auto">Auto</option><option value="y">Y</option><option value="z">Z</option></select></label>
-  <div class="grow"></div>
-  <label class="fld" title="Mouse navigation">Nav <select id="nav"></select></label>
-  <button id="frame" class="btn icon" title="Frame selection or all (F)">⛶</button>
-  <button id="panel-toggle" class="btn icon" title="Scene panel (P)">☰</button>
+  <label class="fld" title="Mouse navigation">Nav<select id="nav"></select></label>
+  <button id="still-top" class="btn" title="Save this view as a PNG (with the quality of the engine)" disabled>Still</button>
+  <button id="panel-toggle" class="btn icon" title="Panel (P)">☰</button>
 </header>
+<div id="lkbar" class="subbar" hidden>
+  <button id="back" class="btn primary sm" hidden title="The view was moved: this is a free camera. Back to the turntable camera (F)">◉ Back to camera</button>
+  <label class="camh" title="Lens of the turntable camera, on the film back of FILM; 16:9">LENS <input id="v-lens" class="mini" type="number" step="1" min="4" max="600" data-unit="mm"></label>
+  <label class="camh" title="Width of the film back (sensor), in mm">FILM <input id="v-film" class="mini" type="number" step="0.1" min="4" max="80" data-unit="mm"></label>
+  <label class="camh" title="Height of the camera: its angle above the centre of the model">HEIGHT <input id="v-elev" class="mini" type="number" step="0.5" min="-30" max="80" data-unit="°"></label>
+  <label class="camh" title="Zoom: how much of the frame the model takes; 1 fills it, 2 is twice as close">ZOOM <input id="v-fill" class="mini" type="number" step="0.01" min="0.3" max="2"></label>
+  <span class="sep"></span>
+  <button id="c-refs" class="btn tog sm" title="References: chrome ball, 18% grey ball and ColorChecker">Refs</button>
+  <button id="c-burn" class="btn tog sm" title="Preview the burn-in of the playblast on the view">Burn-in</button>
+  <span class="sep"></span>
+  <span id="lk-st" class="muted"></span>
+</div>
 
 <main>
+  <nav class="rail" aria-label="Tools">
+    <button class="tool on" id="t-nav" title="Navigate (N): the Nav mouse style; in Lookdev it leaves the turntable camera (Back to camera returns)"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="4"/><path d="M17.5 6.2 21 8.3l-1.2 3.6"/><circle cx="12" cy="12" r="1.6"/><path d="M12 3v3M12 18v3"/></svg><kbd>N</kbd></button>
+    <button class="tool" id="t-meas" title="Measure (M): click two points on the model"><svg viewBox="0 0 24 24"><rect x="2.5" y="8" width="19" height="8" rx="1" transform="rotate(-30 12 12)"/><path d="m7.3 13.9-1-1.7M10.3 12.2l-1.5-2.6M13.3 10.4l-1-1.7M16.3 8.7l-1.5-2.6"/></svg><kbd>M</kbd></button>
+    <button class="tool" id="t-light" title="Light (L): click (or drag) on the model where the highlight should be, and the selected light goes there (with no light, an area light is added). Shift + click adds one"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.4 1.1 2.2h5c0-.8.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/></svg><kbd>L</kbd></button>
+    <div class="fly" id="fly" hidden>
+      <button class="tool sm on" id="lm-hl" title="Place by highlight: click (or drag) on the model where the highlight should be"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="6.5"/><circle cx="9.6" cy="10.6" r="1.6" fill="currentColor"/></svg></button>
+      <button class="tool sm" id="lm-orb" title="Move: drag to turn the selected light around the model; Shift + drag: distance"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="13" rx="9" ry="4"/><circle cx="18.5" cy="10.5" r="2.2" fill="currentColor"/></svg></button>
+      <span class="tsep"></span>
+      <button class="tool sm" data-add="area" title="Add an area light: a soft square panel"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="10" rx="1"/><path d="M8 17l-1 3M12 17v3M16 17l1 3"/></svg></button>
+      <button class="tool sm" data-add="spot" title="Add a spot light"><svg viewBox="0 0 24 24"><path d="M9 3h6l-1 5h-4z"/><path d="M10 8 5 21h14L14 8"/></svg></button>
+      <button class="tool sm" data-add="point" title="Add a point light"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg></button>
+      <button class="tool sm" data-add="dir" title="Add a directional light (like the sun)"><svg viewBox="0 0 24 24"><circle cx="7" cy="7" r="3"/><path d="M10 10l9 9M13 7l7 7M7 13l7 7"/></svg></button>
+    </div>
+    <button class="tool" id="t-pix" title="Pixel analyzer (I), like the one of Nuke: hover to read a pixel, drag a box for its average, min and max"><svg viewBox="0 0 24 24"><path d="M4 20V10M9 20V4M14 20v-7M19 20v-11"/><path d="M2.5 20.5h19"/></svg><kbd>I</kbd></button>
+    <span class="tsep"></span>
+    <button class="tool" id="t-reset" title="Reset the view: frame the model (Lookdev: back to the turntable camera with the default lens, height and zoom)"><svg viewBox="0 0 24 24"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><path d="M9.5 13.5a2.5 2.5 0 1 0 .8-1.8"/><path d="M9.6 10.6v1.6h1.6"/></svg></button>
+  </nav>
   <div id="view" tabindex="0">
+    <div id="frame" class="frame">
+      <canvas id="burncv"></canvas>
+      <svg id="ov" class="ov"></svg>
+      <div id="mpop" class="mpop" hidden><span id="md">–</span><button class="btn sm" id="mx" title="Clear (Esc)">×</button></div>
+    </div>
     <div id="empty" class="empty">
-      <div class="drop-art">⬡</div>
-      <h1>Drop a 3D file or its folder</h1>
-      <p>Drop the model with its textures (the files together, the folder or the ZIP) · OBJ + MTL · FBX · GLB / glTF · USD / USDA / USDC / USDZ · Alembic · PLY · STL · ZIP</p>
+      <img src="img/logo.png" alt="" class="empty-logo">
+      <h1>Drop a 3D file, its folder or its ZIP</h1>
+      <p>Drop the model with its textures (the files together) · OBJ + MTL · FBX · GLB / glTF · USD / USDA / USDC / USDZ · Alembic · PLY · STL</p>
       <button id="empty-open" class="btn primary">Open…</button>
     </div>
     <div id="busy" class="busy" hidden><span id="busy-t">Opening…</span><div class="bar"><i id="busy-bar"></i></div></div>
+    <div id="prog" class="busy" hidden><span id="prog-t"></span><div class="bar"><i id="prog-b"></i></div></div>
     <div id="stats" class="stats"></div>
     <div id="hint" class="hint"></div>
     <div id="drop" class="drop" hidden><div>Drop to open</div></div>
     <div id="toast" class="toast"></div>
+    <div id="pxa" class="pxa" hidden>
+      <div class="pxh"><b>Pixel analyzer</b><select id="px-sp"><option value="acescg">ACEScg</option><option value="lin709">Linear Rec.709</option><option value="disp">Display (0–255)</option></select><button class="btn sm" id="px-x" title="Clear the box (Esc)">×</button></div>
+      <table><thead><tr><th></th><th></th><th>R</th><th>G</th><th>B</th><th>L</th></tr></thead><tbody id="px-t"></tbody></table>
+      <p class="note" id="px-n">Hover the view; drag a box</p>
+    </div>
     <div id="update" class="update" hidden>
       <div><b id="up-t"></b> <span id="up-sub" class="muted"></span></div>
       <div class="bar" hidden><i id="up-bar"></i></div>
@@ -66,29 +111,44 @@
       </div>
     </div>
   </div>
-  <aside id="side">
-    <div class="card grow-card">
-      <div class="card-h">Scene</div>
-      <div id="tree" class="tree"></div>
-    </div>
-    <div class="card">
-      <div class="card-h">Info <button id="apply-tex" class="btn mini" title="Put an image on the model, or on the selected object (or drop the image on the view)">Apply texture…</button></div>
-      <div id="info" class="info"></div>
-    </div>
-  </aside>
+  <aside id="side"><div class="scroll" id="secs"></div></aside>
 </main>
 
-<footer id="timeline" hidden>
-  <button id="tl-first" class="btn icon" title="First frame">⏮</button>
+<footer id="timeline" class="playbar" hidden>
+  <button id="tl-first" class="btn icon" title="First frame (Home)">⏮</button>
   <button id="tl-play" class="btn icon" title="Play / pause (Space)">▶</button>
   <button id="tl-last" class="btn icon" title="Last frame">⏭</button>
-  <span id="tl-frame" class="frame">001</span>
+  <span id="tl-frame" class="frameno">001</span>
   <input id="tl-slider" type="range" min="0" max="1" value="0">
   <span id="tl-range" class="muted"></span>
   <span id="tl-fps" class="muted"></span>
 </footer>
+<footer id="turnbar" class="playbar" hidden>
+  <button id="p-first" class="btn icon" title="First frame (Home)">⏮</button>
+  <button id="p-play" class="btn icon" title="Play / pause the turntable (Space)">▶</button>
+  <input id="p-f" type="range" min="1" max="240" step="1" value="1">
+  <span class="frameno"><b id="p-n">1001</b> / <span id="p-end">1240</span></span>
+  <span id="p-pass" class="muted">Model turns</span>
+  <label class="camh" title="Frames per second of the turntable and its playblast (the 240 frames stay). Click: the common ones">FPS <input id="p-fps" class="mini" type="number" step="0.001" min="1" max="240" data-noscrub="1"></label>
+  <span id="p-dur" class="muted"></span>
+  <button id="p-still" class="btn" title="Save this frame as a PNG, at the size of the playblast, with its quality and the burn-in">Still PNG</button>
+  <button id="p-pb" class="btn primary" title="Render the turntable to an MP4, with the burn-in">Playblast</button>
+</footer>
+
+<div id="pbdlg" class="modal" hidden>
+  <div class="modal-card">
+    <b>Lookdev playblast</b>
+    <p class="note" id="pb-info"></p>
+    <div class="pbbar"><i id="pb-bar"></i></div>
+    <p class="note" id="pb-st"></p>
+    <video id="pb-video" controls muted playsinline hidden></video>
+    <div class="modal-btns"><button class="btn" id="pb-save" hidden>Save MP4</button><button class="btn" id="pb-x">Cancel</button></div>
+  </div>
+</div>
 
 <input id="tex-input" type="file" hidden accept=".png,.jpg,.jpeg,.tga,.tif,.tiff,.webp,.bmp,.gif">
+<input id="hdr-input" type="file" hidden accept=".hdr,.exr">
+<input id="logo-input" type="file" hidden accept="image/png,image/jpeg,image/webp,image/svg+xml">
 <input id="file-input" type="file" multiple hidden accept=".obj,.mtl,.fbx,.glb,.gltf,.bin,.usd,.usda,.usdc,.usdz,.abc,.ply,.stl,.zip,.png,.jpg,.jpeg,.tga,.tif,.tiff,.webp,.bmp,.exr,.hdr">
 <script type="module" src="js/main.js"></script>
 </body>

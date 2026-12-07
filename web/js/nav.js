@@ -88,9 +88,11 @@ export class OrbitRig {
   }
 }
 
-// Conecta el mouse y el teclado de un elemento con el rig. onChange() se llama cuando la cámara se mueve.
-export function attachNavigation(el, rig, { getProfile, onChange, onClick }) {
-  let drag = null, last = null, down = null, space = false;
+// Conecta el mouse y el teclado de un elemento con el rig. onChange() se llama cuando la cámara se mueve; onStart()
+// antes del primer movimiento (en Lookdev deja la cámara del turntable). tool: { down(e), move(e), up(e) } de la
+// herramienta activa (Measure, Light, Pixel analyzer): si down() la toma, el botón es suyo hasta soltarlo.
+export function attachNavigation(el, rig, { getProfile, onChange, onClick, onStart, tool }) {
+  let drag = null, last = null, down = null, space = false, toolOn = false;
   const keys = new Set();
   let raf = 0, lastT = 0;
   const flyLoop = (t) => {
@@ -109,10 +111,12 @@ export function attachNavigation(el, rig, { getProfile, onChange, onClick }) {
   el.addEventListener('pointerdown', e => {
     el.focus();
     down = { x: e.clientX, y: e.clientY, b: e.button };
-    if (drag) return;
+    if (drag || toolOn) return;
+    if (tool && tool.down(e)) { toolOn = true; el.setPointerCapture(e.pointerId); e.preventDefault(); return; }
     const g = gesture(getProfile(), e.button, { alt: e.altKey, shift: e.shiftKey, ctrl: e.ctrlKey, space });
     if (!g) return;
     e.preventDefault();
+    onStart?.();
     drag = g; last = { x: e.clientX, y: e.clientY };
     el.setPointerCapture(e.pointerId);
     if (g === 'fly') {
@@ -122,7 +126,7 @@ export function attachNavigation(el, rig, { getProfile, onChange, onClick }) {
     }
   });
   el.addEventListener('pointermove', e => {
-    if (!drag) return;
+    if (toolOn || !drag) { tool?.move(e); return; }
     let dx, dy;
     if (document.pointerLockElement === el) { dx = e.movementX; dy = e.movementY; }
     else { dx = e.clientX - last.x; dy = e.clientY - last.y; last = { x: e.clientX, y: e.clientY }; }
@@ -136,13 +140,14 @@ export function attachNavigation(el, rig, { getProfile, onChange, onClick }) {
     onChange();
   });
   const up = (e) => {
+    if (toolOn) { toolOn = false; tool.up(e); down = null; return; }
     if (down && e.button === 0 && !drag && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 4) onClick?.(e);
     if (drag === 'fly' ? e.button === 2 : e.buttons === 0) stop();
     down = null;
   };
   el.addEventListener('pointerup', up);
   el.addEventListener('pointercancel', stop);
-  el.addEventListener('wheel', e => { e.preventDefault(); rig.dolly(-Math.sign(e.deltaY) * Math.min(3, Math.abs(e.deltaY) / 100)); onChange(); }, { passive: false });
+  el.addEventListener('wheel', e => { e.preventDefault(); onStart?.(); rig.dolly(-Math.sign(e.deltaY) * Math.min(3, Math.abs(e.deltaY) / 100)); onChange(); }, { passive: false });
   el.addEventListener('keydown', e => {
     if (e.code === 'Space') space = true;
     if (drag === 'fly') { keys.add(e.code); e.preventDefault(); }

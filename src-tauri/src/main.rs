@@ -134,6 +134,52 @@ async fn apply_update(app: tauri::AppHandle, url: String, size: u64, digest: Opt
     tauri::async_runtime::spawn_blocking(move || update::apply(&app, &url, size, digest)).await.map_err(|e| e.to_string())?
 }
 
+fn pct_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+// Playblast y stills: pregunta dónde guardarlo y lo escribe (el cuerpo de la llamada son los bytes, el nombre va en
+// el encabezado x-name). Lo único que escribe la app, y sólo donde la persona elige.
+#[tauri::command]
+async fn save_file(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<String, String> {
+    let name = request
+        .headers()
+        .get("x-name")
+        .and_then(|v| v.to_str().ok())
+        .map(pct_decode)
+        .unwrap_or_else(|| "3DLiteFast.bin".into());
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("Nothing to save".into()) };
+    let bytes = bytes.clone();
+    let ext = Path::new(&name).extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+    let path = tauri::async_runtime::spawn_blocking(move || {
+        let mut d = app.dialog().file().set_title("Save").set_file_name(&name);
+        if !ext.is_empty() {
+            d = d.add_filter(ext.to_uppercase(), &[ext.as_str()]);
+        }
+        d.blocking_save_file()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(fp) = path else { return Ok("not saved".into()) };
+    let p = fp.into_path().map_err(|e| e.to_string())?;
+    std::fs::write(&p, &bytes).map_err(|e| format!("Could not save: {e}"))?;
+    Ok(format!("saved to {}", p.to_string_lossy()))
+}
+
 #[tauri::command]
 async fn pick_files(app: tauri::AppHandle) -> Vec<String> {
     app.dialog()
@@ -166,7 +212,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(LaunchPaths(Mutex::new(args)))
         .manage(Pretend(pretend))
-        .invoke_handler(tauri::generate_handler![launch_paths, list_files, pick_files, app_info, check_update, apply_update])
+        .invoke_handler(tauri::generate_handler![launch_paths, list_files, pick_files, app_info, check_update, apply_update, save_file])
         .run(tauri::generate_context!())
         .expect("error while running 3D Lite Fast");
 }

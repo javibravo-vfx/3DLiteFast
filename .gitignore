@@ -1,6 +1,6 @@
-/build*/
 /dist/
-*.ini
-*.user
+/src-tauri/target/
+/src-tauri/gen/
 *.log
 .vs/
+node_modules/

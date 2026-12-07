@@ -1,38 +1,35 @@
 # 3D Lite Fast
-> v0.1.0-dev · USD-first native viewer · Windows x64 target
+> v0.2.0 · fast, read-only 3D model viewer · Windows (portable exe) and any browser
 
-Independent companion to Photo Lite Fast and VFX Explorer. Read-only, no
-installation of the viewer, file association or registry changes. The only
-preference file is the optional navigation INI beside the executable.
+Companion to Photo Lite Fast and VFX Explorer: double-click or drop a model and it is on screen, lit by an HDRI, in about the time it takes to read the file. It never writes the files it opens.
 
-## Status
-Initial source prototype, not a released binary. The pure C++ camera and input
-policy are tested. The complete Qt/OpenUSD graphics build, plugin loading,
-visual fidelity and portable runtime must be validated on a Windows GPU runner.
-No claims about first-frame time, RAM, textures or compatibility until measured.
+It is a web app (three.js r187, no build step, everything in `web/`) inside a small native window (Tauri 2, `src-tauri/`), the same engine and look as 3D Camera Pin.
 
-## Initial implementation
-- OpenUSD stage composition for USD, USDA, USDC and USDZ, using Hydra Storm.
-- Open via command line, file chooser or drag and drop; one background stage
-  opening job at a time. Quick opens start with payloads deferred, not flattened.
-  Explicit Load payloads reopens the stage with all payloads loaded.
-- Composition, references and instancing delegated to OpenUSD. Render/Proxy
-  purpose toggle, tree (up to 10,000 prims), selection highlight, double-click
-  on a prim to frame, frame-all button, basic timecode scrubber.
-- Materials (USD scene material), Clay (scene materials off), Wireframe.
-  Default headlight; optional scene lights. Full MaterialX, texture/color
-  fidelity, shadow quality and external renderer support still need validation.
-- Re-render on input or Hydra convergence, rather than a continuous idle loop.
-- ESC closes via normal window close; Ctrl+O opens a file; F frames selection
-  or scene. Native file dialog Escape still cancels.
-- Slow storage open is off the GUI thread; Hydra may still do texture I/O on
-  the rendering path. If an open is ongoing, close waits for it to finish;
-  cancellation and bounded NAS worker termination are future work.
+## Formats
+| Format | Notes |
+|---|---|
+| **OBJ** + MTL + textures | Read in a worker by streaming (no freeze, progress bar, hundreds of MB). Materials per `usemtl`, vertex colors. |
+| **FBX** | Binary and ASCII, embedded or external textures, animation (first/longest take on the timeline). |
+| **GLB / glTF** | Draco and Meshopt, animation. |
+| **USD / USDA / USDC / USDZ** | three.js USD loader: geometry, transforms, UsdPreviewSurface materials and textures. No layer composition, variants or payloads: for production stages use usdview / Houdini. |
+| **Alembic (.abc)** | Ogawa, with animation: transforms and deforming meshes (vertex animation on the GPU), on the timeline. Points too. |
+| **PLY / STL** | Meshes, vertex colors; a PLY without faces is shown as a point cloud. |
+| **ZIP** | A model with its textures as downloaded (Sketchfab etc.). |
+| **EXR / HDR** dropped alone | Becomes the environment light. |
+
+Textures are found by **file name**: paths of another machine (`C:\Users\someone\textures\wood.png`) resolve to the file next to the model or in a subfolder (`textures/`, `maps/`…). In the desktop app this happens by itself when you open just the model; in the browser drop the folder, the ZIP or the files together.
+
+## Viewer
+- **Lit / Clay / Wire / UV** (1–4). UV is a lettered checker to read UV layouts and texel density.
+- **HDRI**: built-in Studio (instant) or one of 8 small Poly Haven HDRIs (CC0, the set of 3D Camera Pin), or your own `.exr` / `.hdr` (drop it). Rotation and exposure (EV) drag sideways like the numbers of 3D Camera Pin; double click resets.
+- **Background**: gradient, the HDRI (blurred), grey 18 % or black. **View**: ACES, AgX, Neutral or Raw.
+- **Grid** sized to the model in round steps of its units, **contact shadow**, **On ground** (centred on the floor; off: where it is in the file), **Up axis** auto / Y / Z (OBJ / PLY / STL from a Z-up program are detected).
+- **Scene tree** with show / hide per node, click to select (also in the viewport), double click or **F** to frame. **Info**: size, time to open (to the first drawn frame), meshes, triangles, vertices, materials, textures found and missing, dimensions, and the selected object.
+- **Timeline** for animated files: play / pause (Space), arrows step frames, scrub.
+- Renders only when something changes: no GPU use while idle.
 
 ## Navigation
-Choose a profile from the toolbar dropdown; Maya is the default. The choice
-is saved next to the app, not in Windows registry. These are familiar camera
-bindings, not complete emulations of each DCC.
+Profile from the toolbar (saved). Familiar camera bindings, not full emulations of each DCC.
 
 | Profile | Orbit | Pan | Dolly |
 |---|---|---|---|
@@ -41,67 +38,28 @@ bindings, not complete emulations of each DCC.
 | Blender | MMB | Shift + MMB | Ctrl + MMB |
 | Houdini | Space/Alt + LMB | Space/Alt + MMB | Space/Alt + RMB |
 
-Wheel zoom is available in all profiles. In every profile, hold **RMB without
-modifiers** to enter game-style fly mode, move mouse to look around, and use
-W/A/S/D to move relative to the camera. Q/E move down/up, Shift accelerates.
-Release RMB to return; focus loss clears keys and mouse capture.
-Modifiers for the selected DCC profile take precedence over free-look.
+Wheel zooms in every profile. **Hold RMB** (no modifiers) to fly: move the mouse to look, **W/A/S/D** to move, **Q/E** down / up, **Shift** faster. **F** frames the selection or everything, **A** everything, **Esc** deselects (and closes the desktop app when nothing is selected), **Ctrl+O** opens, **P** hides the panel.
 
-## Windows development build
-Target Visual Studio 2022 x64, CMake 3.24+, Qt 6.8+ MSVC x64 and an OpenUSD
-25.11 C++ installation with imaging (Storm/OpenGL, plugin resources) enabled.
-The OpenUSD/Qt dependencies need compatible MSVC runtime builds.
-OpenGL 4.5-capable GPU driver required. This is intentionally a separate
-executable from Photo Lite Fast; no Photo Lite Fast code or dependencies changed.
+## Desktop app (Windows)
+`3DLiteFast.exe model.obj` opens the file (that is how VFX Explorer or "Open with" call it); dropping files or folders on the window works too. Portable: no installer, no registry. It uses the WebView2 runtime that comes with Windows 11 (on a machine without it, install the Evergreen runtime from Microsoft once). Viewer settings are kept by WebView2 in the user profile.
 
-Install Qt's MSVC x64 SDK, and build OpenUSD following its official build
-instructions (imaging enabled; usdview/Python not required for this C++ app).
-Then run from an x64 Visual Studio Developer PowerShell:
-```powershell
-./scripts/build-windows.ps1 -UsdRoot C:/sdk/usd -QtRoot C:/Qt/6.8.3/msvc2022_64
-./build-win64/Release/3DLiteFast.exe ./examples/studio.usda
-```
-Add `-Package` to stage an experimental portable directory in dist;
-dependency bundling and notices must be validated before shipping. For a
-developer build, ensure the USD runtime DLLs and Qt DLLs are on PATH.
+**Build**: every push builds the exe on GitHub Actions (`.github/workflows/windows.yml`) and leaves it as an artifact of the run. A release with the ZIP is published **only** when a `v*` tag is pushed.
 
-Official dependency documentation:
-- https://openusd.org/release/intro.html
-- https://github.com/PixarAnimationStudios/OpenUSD
-- https://doc.qt.io/qt-6/qopenglwidget.html
+Locally: Node 18+, Rust stable, then `npx @tauri-apps/cli@2 build --no-bundle` → `src-tauri/target/release/3DLiteFast.exe`. `npx @tauri-apps/cli@2 dev` would need a dev server; simpler to iterate in the browser (below).
+
+## Browser
+Serve `web/` over http (it uses ES modules and a worker): `python -m http.server 8660 -d web` and open http://127.0.0.1:8660/. Same viewer; models are read locally and never uploaded.
 
 ## Tests
-```sh
-g++ -std=c++17 -Wall -Wextra -pedantic tests/navigation_test.cpp -o navigation_test
-./navigation_test
-# or: cmake -S . -B build -DLITE_CORE_ONLY=ON ; cmake --build build ; ctest --test-dir build
-```
-
-Manual Windows acceptance: open studio.usda, inspect all three draw modes,
-test all profiles and RMB+WASD, open payload.usda before/after Load payloads,
-drag/drop a referenced USD asset, test USDC and USDZ, test 4K monitor and
-an unavailable NAS, verify frame/resize, no idle redraw, close/reopen and
-portable preference. Benchmark open time (first frame, not merely UI paint),
-RSS and GPU memory against usdview on real multi-layer scenes. Ensure stale
-jobs cannot replace newer requests.
+`node --test tests/*.mjs` (navigation and camera math, the OBJ reader).
 
 ## Roadmap
-1. Windows graphics compile and GPU smoke tests on real USD assets; add real
-   USDZ/USDC/texture/variant/payload fixtures, error reporting, license audit.
-2. Variant selector, per-payload loading, material/texture inspection, HDRI
-   lighting and ACES/OCIO, camera views, LOD/limits, NAS cancellation.
-3. OBJ, GLB/glTF and Alembic/FBX via independent tested importers or USD
-   file-format plugins; no claimed support until validated.
-4. Installer-free release with self-update and standalone process integration
-   with VFX Explorer. Maintain independent repo, exe and settings.
+1. Gaussian splats (.ply / .splat / .spz), like 3D Camera Pin.
+2. Per-take selector for FBX / glTF, playback speed, cameras of the file.
+3. Measure tool, turntable playblast, open the next / previous model in the folder.
+4. Option B: a native C++ build (Filament + ufbx + Alembic) for very heavy scenes.
 
-Not a modeling tool; original USD files are never written by the viewer.
+The previous attempt (Qt + OpenUSD/Hydra, C++) is in the git history before v0.2.0.
 
-### Automated Windows development preview
-
-The Windows workflow uses the conda-forge OpenUSD 25.11 C++ SDK and a compatible
-Qt6 build to avoid recompiling the entire SDK for every iteration. It builds,
-runs camera tests, generates USD fixtures, and exercises the native loader
-with an isolated PATH before creating an experimental ZIP artifact. The initial
-bundle is deliberately not size-optimized. Its graphics still need GPU testing;
-it is not a stable release or a certification of PBR/MaterialX rendering.
+## Licenses
+Third-party code and assets: [web/THIRD_PARTY_LICENSES.md](web/THIRD_PARTY_LICENSES.md).

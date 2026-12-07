@@ -1,0 +1,37 @@
+// Puente con la app de escritorio (Tauri). En el navegador no hace nada: available = false.
+// En la app, los archivos se abren por ruta (argumento de línea de comandos, soltar en la ventana, Open): el lado
+// Rust lista el archivo y lo que tiene al lado (texturas, .mtl, .bin), y la app los lee del disco por el protocolo
+// asset, sin copiarlos a memoria salvo el modelo principal.
+const T = window.__TAURI__;
+
+export const desktop = {
+  available: !!T,
+  async init({ open, toast }) {
+    if (!T) return;
+    const { invoke, convertFileSrc } = T.core;
+    this._invoke = invoke; this._src = convertFileSrc;
+    // soltar archivos o carpetas en la ventana: llegan rutas
+    T.event.listen('tauri://drag-drop', async (ev) => {
+      const paths = ev.payload?.paths || [];
+      if (paths.length) open(await this.entries(paths));
+    });
+    T.event.listen('tauri://drag-enter', () => { document.getElementById('drop').hidden = false; });
+    T.event.listen('tauri://drag-leave', () => { document.getElementById('drop').hidden = true; });
+    T.event.listen('tauri://drag-drop', () => { document.getElementById('drop').hidden = true; });
+    // otra instancia abierta con un archivo (VFX Explorer, Abrir con): lo abre esta ventana
+    T.event.listen('open-paths', async (ev) => { if (ev.payload?.length) open(await this.entries(ev.payload)); });
+    const args = await invoke('launch_paths');
+    if (args.length) open(await this.entries(args));
+  },
+  // rutas → entradas { name, path, size, url, primary }
+  async entries(paths) {
+    const list = await this._invoke('list_files', { paths });
+    return list.map(f => ({ name: f.name, path: f.path, size: f.size, primary: f.primary, url: this._src(f.path) }));
+  },
+  async pickFiles() {
+    if (!T) return null;
+    return this._invoke('pick_files');
+  },
+  setTitle(t) { if (T) T.window.getCurrentWindow().setTitle(t).catch(() => {}); },
+  close() { if (T) T.window.getCurrentWindow().close(); },
+};

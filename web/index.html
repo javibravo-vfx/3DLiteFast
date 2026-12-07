@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D Lite Fast</title>
+<link rel="icon" href="favicon.png">
+<link rel="stylesheet" href="css/app.css">
+<script type="importmap">{ "imports": {
+  "three": "./vendor/three/build/three.module.js",
+  "three/addons/": "./vendor/three/addons/",
+  "alembic-web": "./vendor/alembic/alembic-web.js"
+} }</script>
+<link rel="modulepreload" href="vendor/three/build/three.module.js">
+<link rel="modulepreload" href="vendor/three/build/three.core.js">
+</head>
+<body>
+<header class="appbar">
+  <div class="brand"><span class="dot"></span>3D Lite Fast <span id="version" class="ver"></span></div>
+  <button id="open" class="btn primary" title="Open a model (Ctrl+O)">Open…</button>
+  <div class="sep"></div>
+  <div id="modes" class="seg" title="Display (1–4)">
+    <button data-mode="lit">Lit</button><button data-mode="clay">Clay</button><button data-mode="wire">Wire</button><button data-mode="uv">UV</button>
+  </div>
+  <div class="sep"></div>
+  <label class="fld" title="Environment light">HDRI <select id="env"></select></label>
+  <span id="rot" class="num" title="HDRI rotation: drag sideways · double click resets">ROT <b id="rot-v">0°</b></span>
+  <span id="ev" class="num" title="Exposure in stops: drag sideways (Shift finer) · double click resets">EV <b id="ev-v">0.0</b></span>
+  <label class="fld" title="Background">BG <select id="bg">
+    <option value="gradient">Gradient</option><option value="hdri">HDRI</option><option value="grey">Grey 18%</option><option value="black">Black</option>
+  </select></label>
+  <label class="fld" title="View transform">View<select id="viewxf">
+    <option value="aces">ACES</option><option value="agx">AgX</option><option value="neutral">Neutral</option><option value="raw">Raw</option>
+  </select></label>
+  <div class="sep"></div>
+  <button id="grid" class="btn tog" title="Grid (G)">Grid</button>
+  <button id="shadow" class="btn tog" title="Contact shadow">Shadow</button>
+  <button id="ground" class="btn tog" title="Place the model centred on the ground (off: its position in the file)">Ground</button>
+  <label class="fld" title="Up axis of the file">Up <select id="up"><option value="auto">Auto</option><option value="y">Y</option><option value="z">Z</option></select></label>
+  <div class="grow"></div>
+  <label class="fld" title="Mouse navigation">Nav <select id="nav"></select></label>
+  <button id="frame" class="btn icon" title="Frame selection or all (F)">⛶</button>
+  <button id="panel-toggle" class="btn icon" title="Scene panel (P)">☰</button>
+</header>
+
+<main>
+  <div id="view" tabindex="0">
+    <div id="empty" class="empty">
+      <div class="drop-art">⬡</div>
+      <h1>Drop a 3D file or its folder</h1>
+      <p>OBJ with its MTL and textures · FBX · GLB / glTF · USD / USDA / USDC / USDZ · Alembic · PLY · STL · ZIP</p>
+      <button id="empty-open" class="btn primary">Open…</button>
+    </div>
+    <div id="busy" class="busy" hidden><span id="busy-t">Opening…</span><div class="bar"><i id="busy-bar"></i></div></div>
+    <div id="stats" class="stats"></div>
+    <div id="hint" class="hint"></div>
+    <div id="drop" class="drop" hidden><div>Drop to open</div></div>
+    <div id="toast" class="toast"></div>
+  </div>
+  <aside id="side">
+    <div class="card grow-card">
+      <div class="card-h">Scene</div>
+      <div id="tree" class="tree"></div>
+    </div>
+    <div class="card">
+      <div class="card-h">Info</div>
+      <div id="info" class="info"></div>
+    </div>
+  </aside>
+</main>
+
+<footer id="timeline" hidden>
+  <button id="tl-first" class="btn icon" title="First frame">⏮</button>
+  <button id="tl-play" class="btn icon" title="Play / pause (Space)">▶</button>
+  <button id="tl-last" class="btn icon" title="Last frame">⏭</button>
+  <span id="tl-frame" class="frame">001</span>
+  <input id="tl-slider" type="range" min="0" max="1" value="0">
+  <span id="tl-range" class="muted"></span>
+  <span id="tl-fps" class="muted"></span>
+</footer>
+
+<input id="file-input" type="file" multiple hidden accept=".obj,.mtl,.fbx,.glb,.gltf,.bin,.usd,.usda,.usdc,.usdz,.abc,.ply,.stl,.zip,.png,.jpg,.jpeg,.tga,.tif,.tiff,.webp,.bmp,.exr,.hdr">
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -1224,6 +1224,20 @@ export function createLookdev(ctx) {
     }
   }
   const pbSaveAgain = async () => (pb.blob ? `${pbName()} · ${await saveBlob(pb.blob, pbName())}` : '');
+  // la captura rápida: lo que se ve en la vista, tal cual (con el burn-in si está), sin preguntar dónde
+  async function snapshot() {
+    if (!M()) return;
+    try {
+      draw(); const c = el.canvas, out = document.createElement('canvas'); out.width = c.width; out.height = c.height;
+      const c2 = out.getContext('2d'); c2.drawImage(c, 0, 0);
+      const b = document.getElementById('burncv'); if (b && !b.hidden && b.width) c2.drawImage(b, 0, 0, out.width, out.height);
+      const blob = await new Promise(r => out.toBlob(r, 'image/png'));
+      const d = new Date(), z = (n) => String(n).padStart(2, '0');
+      const name = `${safe(M()?.info.name)}_${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.png`;
+      if (ctx.saveAuto) toast(`Snapshot · ${await ctx.saveAuto(blob, name)}`);
+      else toast(`Snapshot ${name} · ${await saveBlob(blob, name)}`);
+    } catch (e) { console.error(e); toast('Could not save the snapshot: ' + (e.message || e), true); }
+  }
   async function still() {
     if (!M() || L.pbBusy) return;
     const [W, H] = look() ? pbWH() : (() => { const [w, h] = frameWH(), k = 1920 / Math.max(1, w); return [1920, Math.round(h * k / 2) * 2]; })(), pt = P.engine === 'pt';
@@ -1264,7 +1278,7 @@ export function createLookdev(ctx) {
   return {
     L, draw, dirty, fit, place, envBuild, env, loadHdri, loadUserHdri, lightsBuild, lightsMoved, lightAdd, shadowVis, refsPlace, refs,
     camApply, goFree, back, moved, setFrame, play, engine, gpuClear, ptRebuild, materialsChanged, tool, toolDown, toolMove, toolUp, pxLeave, pxUI,
-    escape, overlay, playblast, pbSaveAgain, still, clear, status, angles, fno: lkFno, pbWH, cancelPb: () => { pb.cancel = true; },
+    escape, overlay, playblast, pbSaveAgain, still, snapshot, clear, status, angles, fno: lkFno, pbWH, cancelPb: () => { pb.cancel = true; },
     hdriName: () => L.hdriName, envName: () => L.envName, isFree: () => L.free, frame: () => L.frame, playing: () => L.playing, ptState: () => ({ built: L.ptBuilt, stale: L.ptStale, tracer: !!L.tracer }),
   };
 }

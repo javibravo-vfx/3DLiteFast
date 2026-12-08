@@ -11,7 +11,7 @@ import { createLookdev, LK_DEF, LK_RESET, LK_HDRIS, LK_FILMS, LK_FIELDS, LK_N, L
 import { enhanceNumbers, fpsMenu } from './numbers.js';
 import { logo, logoSet, logoReset, logoSave, onLogo, logoIsDefault } from './logo.js';
 
-export const VERSION = '0.5.5';
+export const VERSION = '0.5.6';
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 const fmtBytes = (b) => b > 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b > 1e6 ? (b / 1e6).toFixed(1) + ' MB' : (b / 1e3).toFixed(0) + ' KB';
@@ -127,7 +127,7 @@ function clearModel() {
   abcMatCache.forEach(m => m.dispose()); abcMatCache.clear();
   M = null; select(null); setTimeline(null); ld.clear();
   document.body.classList.remove('has-model');
-  $('still-top').disabled = true;
+  $('still-top').disabled = true; $('snap-top').disabled = true;
 }
 
 function frameAll() {
@@ -203,7 +203,7 @@ async function openEntries(entries, label) {
   setTimeline(r);
   busy('');
   document.body.classList.add('has-model');
-  $('still-top').disabled = false;
+  $('still-top').disabled = false; $('snap-top').disabled = false;
   $('fname').textContent = r.main.name;
   const title = r.main.name + ' — 3D Lite Fast';
   document.title = title; desktop.setTitle(title);
@@ -429,6 +429,7 @@ const ld = createLookdev({
   onGpu: () => { const s = ld.ptState(); $('gpux').disabled = !s.tracer && !s.built; },
   onEnv: () => { $('env-st').textContent = ld.envName(); },
   saveFile: desktop.available ? (blob, name) => desktop.saveFile(blob, name) : null,
+  saveAuto: desktop.available ? (blob, name) => desktop.saveAuto(blob, name) : null,
   // el HDRI de 4K: en la app, de la caché (lo baja la primera vez); en el navegador, directo de Poly Haven
   hdri4k: (slug, size) => {
     if (!P.hdri4k) return Promise.resolve(null);
@@ -497,7 +498,7 @@ function buildPanel() {
     sec('info', 'Info', '<div class="info" id="info"></div><div class="row r"><button id="apply-tex" class="btn sm" title="Put an image on the model, or on the selected object (or drop the image on the view)">Apply texture…</button><button id="remove" class="btn sm" title="Remove the model from the view">Remove</button></div>'),
     sec('model', 'Model', `
       <div class="row"><label for="up">Up axis</label><select id="up">${opt([['auto', 'Auto (from the file)'], ['y', 'Y up'], ['z', 'Z up'], ['-z', '−Z up'], ['x', 'X up']])}</select></div>
-      <div class="row"><label for="yaw">Facing</label><select id="yaw">${opt([['0', '0°'], ['90', '90°'], ['180', '180°'], ['270', '270°']])}</select></div>
+      <div class="row" title="Turns the model around its up axis, e.g. to start the turntable at a particular angle"><label for="yaw">Rotate (°)</label>${num('yaw', 1, -360, 360)}</div>
       <div class="row"><label for="units">File units</label><select id="units">${opt([['auto', 'Auto (by size)'], ['1', 'Meters'], ['0.01', 'Centimeters'], ['0.001', 'Millimeters'], ['0.0254', 'Inches']])}</select></div>
       <div class="row"><label for="ground" title="Centred on the floor; off: where it is in the file">On the ground, centred</label><input id="ground" type="checkbox"></div>
       <div class="row" title="Moves the model off the centre, in meters (in Lookdev the camera keeps looking at the centre)"><span>Offset (m)</span><span class="off3">${num('offx', 0.01, -1000, 1000)}${num('offy', 0.01, -1000, 1000)}${num('offz', 0.01, -1000, 1000)}</span></div>
@@ -505,7 +506,7 @@ function buildPanel() {
       <p class="note">The shadow catcher is a contact shadow in Raster (plus the shadows of the lights), and in Path trace an 18% grey floor with the real shadows.</p>
       ${resetBtn('model')}`),
     sec('env', 'Environment', `
-      <div class="seg" id="envseg"><button data-env="hdri" title="An HDRI: the library or one of yours">HDRI</button><button data-env="phys" title="A physical sky (Preetham) with its sun">Physical sky</button></div>
+      <div class="row"><span>Source</span><div class="seg" id="envseg"><button data-env="hdri" title="An HDRI: the library or one of yours">HDRI</button><button data-env="phys" title="A physical sky (Preetham) with its sun">Physical sky</button></div></div>
       <div id="env-hdri">
         <div class="row"><label for="hdri">HDRI</label><select id="hdri">${opt(LK_HDRIS)}<option value="user" disabled>Your HDRI</option></select></div>
         <div class="row"><span>Your HDRI</span><span><button class="btn sm" id="hdr-load">Load .hdr / .exr</button></span></div>
@@ -694,7 +695,7 @@ function bindPanel() {
   $('start').addEventListener('change', () => { const v = Math.round(+$('start').value); P.start = Number.isFinite(v) ? Math.max(0, Math.min(999999, v)) : LK_DEF.start; changed('burn'); });
   $('p-fps').addEventListener('change', () => { const v = +$('p-fps').value; P.fps = Number.isFinite(v) && v >= 1 && v <= 240 ? +v.toFixed(3) : LK_DEF.fps; changed('burn'); });
   const bindSel = (id, k, kind) => $(id).addEventListener('change', () => { P[k] = $(id).value; changed(kind); });
-  bindSel('viewxf', 'view', 'view'); bindSel('up', 'up', 'place'); bindSel('yaw', 'yaw', 'place'); bindSel('units', 'units', 'place'); bindSel('dir', 'dir', 'cam');
+  bindSel('viewxf', 'view', 'view'); bindSel('up', 'up', 'place'); bindNum('yaw', 'yaw', 'move', -360, 360); bindSel('units', 'units', 'place'); bindSel('dir', 'dir', 'cam');
   bindSel('cs', 'cs', 'envbuild'); bindSel('bgmode', 'bgMode', 'env');
   bindSel('text', 'text', 'burn'); bindSel('font', 'font', 'burn'); bindSel('align', 'align', 'burn'); bindSel('talign', 'talign', 'burn'); bindSel('pbsize', 'pbSize', 'none'); bindSel('pbq', 'pbQ', 'none');
   $('aa').addEventListener('change', () => { P.aa = +$('aa').value || 1; changed('view'); });
@@ -815,6 +816,12 @@ function bindUI() {
   $('c-hq').onclick = toggleHq; $('m-hq').onchange = toggleHq;
   $('m-4k').onchange = () => { P.hdri4k = $('m-4k').checked; savePrefs(); if (P.env === 'hdri' && P.hdri !== 'user') ld.loadHdri(P.hdri).catch(() => {}); };
   $('still-top').onclick = () => ld.still();
+  $('snap-top').onclick = () => ld.snapshot();
+  // Reset de la vista: exposición 0, Lit, el Viewer por defecto, el entorno derecho y la cámara de vuelta al modelo
+  $('c-reset').onclick = () => {
+    P.ev = 0; P.mode = 'lit'; P.view = LK_DEF.view; P.rot = 0;
+    savePrefs(); applyMode(); changed('view'); changed('env'); resetView(); syncUI(); toast('View reset');
+  };
   $('back').onclick = () => ld.back();
   // las pastillas: las mismas opciones que el panel
   $('c-show').onclick = () => { if (P.bgMode === 'hdri') P.bgMode = P.bgPrev || 'color'; else { P.bgPrev = P.bgMode; P.bgMode = 'hdri'; } changed('env'); };
@@ -862,6 +869,7 @@ function bindUI() {
     if (navCtl?.isDragging()) return; // volando con WASD
     const k = e.key.toLowerCase();
     if ((e.ctrlKey || e.metaKey) && k === 'o') { e.preventDefault(); $('open').click(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && k === 's') { e.preventDefault(); if (M) ld.snapshot(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'F11') { e.preventDefault(); toggleFullscreen(); return; }
     if (k === 'f') { if (P.lookdev && ld.isFree()) ld.back(); else if (!P.lookdev) frameAll(); }

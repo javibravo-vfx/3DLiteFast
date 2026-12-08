@@ -3515,7 +3515,7 @@ dependencies = [
 
 [[package]]
 name = "three-d-lite-fast"
-version = "0.5.5"
+version = "0.5.6"
 dependencies = [
  "serde",
  "serde_json",

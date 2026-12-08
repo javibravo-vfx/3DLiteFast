@@ -48,6 +48,11 @@ desktop.saveFile = async function (blob, name) {
   const bytes = new Uint8Array(await blob.arrayBuffer());
   return T.core.invoke('save_file', bytes, { headers: { 'x-name': encodeURIComponent(name) } });
 };
+// la captura rápida, sin diálogo: devuelve dónde quedó
+desktop.saveAuto = async function (blob, name) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  return T.core.invoke('save_auto', bytes, { headers: { 'x-name': encodeURIComponent(name) } });
+};
 // el HDRI de 4K de Poly Haven: lo baja una vez a la caché y devuelve su URL (asset)
 desktop.hdri4k = async function (slug, size, onProgress) {
   const un = await T.event.listen('hdri-progress', (ev) => { if (ev.payload[0] === slug) onProgress?.(ev.payload[1], ev.payload[2]); });

@@ -65,7 +65,7 @@ export class OrbitRig {
   }
   look(dx, dy) {
     const eye = this.position();
-    this.orbit(dx, -dy);
+    this.orbit(dx, dy); // como un juego: mouse arriba, mirar arriba
     const f = this.forward();
     this.center = [0, 1, 2].map(i => eye[i] + f[i] * this.distance);
   }

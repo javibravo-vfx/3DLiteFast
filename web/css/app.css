@@ -252,7 +252,7 @@ select.vsel:hover { background-color: #333; color: var(--fg); }
 .vrow.top.flow { position: static; transform: none; }
 #open svg { width: 27px; height: 27px; stroke-width: 1.55; }
 /* el panel derecho, un poco más grande */
-#side { font-size: 13px; }
+#side { font-size: 12.5px; }
 #side .sec > h2 { font-size: 12px; }
 #side .sec > h2 .st, #side .info .kv b { font-size: 12px; }
 #side .btn.sm { font-size: 12px; }
@@ -271,3 +271,4 @@ select.vsel:hover { background-color: #333; color: var(--fg); }
 .lspace button:hover { background: #242424; color: var(--fg); }
 .lspace button.on { background: var(--accent-soft); color: var(--accent-text); border-color: var(--accent-line); }
 .lspace[hidden] { display: none !important; }
+#envseg button { padding: 3px 10px; white-space: nowrap; }

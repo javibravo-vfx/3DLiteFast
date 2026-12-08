@@ -9,6 +9,7 @@ mod update;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 
 #[derive(Serialize)]
@@ -186,6 +187,29 @@ async fn save_file(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> R
     Ok(format!("saved to {}", p.to_string_lossy()))
 }
 
+// la captura rápida: sin preguntar, a Imágenes\3D Lite Fast (el nombre lo arma la app, con fecha y hora)
+#[tauri::command]
+async fn save_auto(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<String, String> {
+    let name = request
+        .headers()
+        .get("x-name")
+        .and_then(|v| v.to_str().ok())
+        .map(pct_decode)
+        .unwrap_or_else(|| "3DLiteFast.png".into());
+    let name = Path::new(&name).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "3DLiteFast.png".into());
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("Nothing to save".into()) };
+    let dir = app
+        .path()
+        .picture_dir()
+        .or_else(|_| app.path().home_dir())
+        .map_err(|e| e.to_string())?
+        .join("3D Lite Fast");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.to_string_lossy()))?;
+    let p = dir.join(name);
+    std::fs::write(&p, bytes).map_err(|e| format!("Could not save: {e}"))?;
+    Ok(p.to_string_lossy().into_owned())
+}
+
 #[tauri::command]
 async fn pick_files(app: tauri::AppHandle) -> Vec<String> {
     app.dialog()
@@ -218,7 +242,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(LaunchPaths(Mutex::new(args)))
         .manage(Pretend(pretend))
-        .invoke_handler(tauri::generate_handler![launch_paths, list_files, pick_files, app_info, check_update, apply_update, save_file, hdri_4k])
+        .invoke_handler(tauri::generate_handler![launch_paths, list_files, pick_files, app_info, check_update, apply_update, save_file, save_auto, hdri_4k])
         .run(tauri::generate_context!())
         .expect("error while running 3D Lite Fast");
 }

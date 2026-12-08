@@ -41,7 +41,7 @@
     <select class="vsel" id="viewxf" title="Viewer: how the render goes to the screen (Raster works in ACEScg, Path trace in linear Rec.709)"></select>
   </div>
   <span class="grow"></span>
-  <button id="snap-top" class="ib" title="Snapshot: saves the view exactly as you see it, without asking (Pictures\\3D Lite Fast) · Ctrl+Shift+S" disabled><svg viewBox="-12 -12 24 24"><path d="M-9-5h4l2-3h6l2 3h4V7H-9z"/><path d="M0-2.5v6M-2.6 1 0 3.6 2.6 1"/></svg></button>
+  <button id="snap-top" class="ib" title="Snapshot: saves the view exactly as you see it, without asking (Pictures\3D Lite Fast, or the folder set in the gear menu) · Ctrl+Shift+S" disabled><svg viewBox="-12 -12 24 24"><path d="M-9-5h4l2-3h6l2 3h4V7H-9z"/><path d="M0-2.5v6M-2.6 1 0 3.6 2.6 1"/></svg></button>
   <button id="still-top" class="ib" title="Still: save this view as a PNG (with the quality of the engine)" disabled><svg viewBox="-12 -12 24 24"><path d="M-9-5h4l2-3h6l2 3h4V7H-9z"/><circle cx="0" cy="1" r="3.5"/></svg></button>
   <button id="panel-toggle" class="ib" title="Panel (P)"><svg viewBox="-12 -12 24 24"><rect x="-9" y="-8" width="18" height="16" rx="1.5"/><path d="M3-8V8"/></svg></button>
   <div class="menuw">
@@ -56,6 +56,11 @@
       <label class="mi"><input id="m-grid" type="checkbox"> Grid</label>
       <label class="mi"><input id="m-panel" type="checkbox"> Panel</label>
       <div class="msep"></div>
+      <div id="m-snapwrap" hidden>
+        <button id="m-snapdir" class="mi" title="Where Snapshot (Ctrl+Shift+S) saves, without asking. Click to choose a folder">Snapshots folder…</button>
+        <div class="msnap"><span id="m-snappath"></span><button id="m-snapdef" title="Back to Pictures\3D Lite Fast">Default</button></div>
+      </div>
+      <div class="msep" id="m-snapsep" hidden></div>
       <button id="m-reset" class="mi">Reset all settings</button>
     </div>
   </div>

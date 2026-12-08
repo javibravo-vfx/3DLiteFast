@@ -422,8 +422,17 @@ export function createLookdev(ctx) {
     const turn = angles().light;
     li.el = Math.asin(Math.max(-1, Math.min(1, dir.y))) * 180 / Math.PI;
     li.az = ((Math.atan2(dir.x, dir.z) * 180 / Math.PI - turn) % 360 + 540) % 360 - 180;
-    lightsMoved();
+    aboveFloor(li); lightsMoved();
     return true;
+  }
+  // al ubicarla con el mouse (highlight, girar o el gizmo), la luz no baja del piso del modelo: abajo no ilumina nada visible
+  // y era fácil pasarla al otro lado por debajo (en el panel, Height sigue libre)
+  function aboveFloor(li) {
+    const D = li.type === 'dir' ? Math.max(L.r, 0.01) * 6 : Math.max(0.01, li.d * Math.max(L.r, 0.01));
+    const s0 = (L.floorY + 0.05 * L.r - L.c.y) / D;
+    if (s0 >= 1) return;
+    const elMin = Math.asin(Math.max(-1, s0)) * 180 / Math.PI;
+    if (li.el < elMin) li.el = elMin;
   }
   const frameWH = () => [el.frame.clientWidth, el.frame.clientHeight];
   function lightsOverlay(w, h) {
@@ -488,6 +497,7 @@ export function createLookdev(ctx) {
     dir.divideScalar(len);
     li.el = Math.asin(Math.max(-1, Math.min(1, dir.y))) * 180 / Math.PI;
     li.az = ((Math.atan2(dir.x, dir.z) * 180 / Math.PI - angles().light) % 360 + 540) % 360 - 180;
+    aboveFloor(li);
   }
   function gzDrag(e) {
     // siempre desde donde estaba al empezar a arrastrar (lineal); Shift: fino
@@ -997,7 +1007,7 @@ export function createLookdev(ctx) {
       const li = P.lights[L.lsel]; if (!li || (!dx && !dy)) return true;
       if (e.shiftKey) { if (li.type !== 'dir') li.d = Math.max(0.05, Math.min(500, li.d * Math.exp(dy * 0.01))); }
       else { li.az = ((li.az - dx * 0.4) % 360 + 540) % 360 - 180; li.el = Math.max(-89, Math.min(89, li.el - dy * 0.3)); }
-      lightsMoved(); return true;
+      aboveFloor(li); lightsMoved(); return true;
     }
     return true;
   }

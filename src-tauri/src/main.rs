@@ -198,16 +198,31 @@ async fn save_auto(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> R
         .unwrap_or_else(|| "3DLiteFast.png".into());
     let name = Path::new(&name).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "3DLiteFast.png".into());
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("Nothing to save".into()) };
-    let dir = app
-        .path()
-        .picture_dir()
-        .or_else(|_| app.path().home_dir())
-        .map_err(|e| e.to_string())?
-        .join("3D Lite Fast");
+    // la carpeta elegida en el engranaje; si no hay (o ya no existe), Imágenes\3D Lite Fast
+    let chosen = request.headers().get("x-dir").and_then(|v| v.to_str().ok()).map(pct_decode).map(PathBuf::from).filter(|p| p.is_dir());
+    let dir = match chosen {
+        Some(d) => d,
+        None => default_snap_dir(&app)?,
+    };
     std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.to_string_lossy()))?;
     let p = dir.join(name);
     std::fs::write(&p, bytes).map_err(|e| format!("Could not save: {e}"))?;
     Ok(p.to_string_lossy().into_owned())
+}
+
+fn default_snap_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    Ok(app.path().picture_dir().or_else(|_| app.path().home_dir()).map_err(|e| e.to_string())?.join("3D Lite Fast"))
+}
+
+#[tauri::command]
+fn snap_default(app: tauri::AppHandle) -> Result<String, String> {
+    Ok(default_snap_dir(&app)?.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+async fn pick_folder(app: tauri::AppHandle) -> Option<String> {
+    let f = tauri::async_runtime::spawn_blocking(move || app.dialog().file().set_title("Snapshots folder").blocking_pick_folder()).await.ok()??;
+    f.into_path().ok().map(|p| p.to_string_lossy().into_owned())
 }
 
 #[tauri::command]
@@ -242,7 +257,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(LaunchPaths(Mutex::new(args)))
         .manage(Pretend(pretend))
-        .invoke_handler(tauri::generate_handler![launch_paths, list_files, pick_files, app_info, check_update, apply_update, save_file, save_auto, hdri_4k])
+        .invoke_handler(tauri::generate_handler![launch_paths, list_files, pick_files, app_info, check_update, apply_update, save_file, save_auto, snap_default, pick_folder, hdri_4k])
         .run(tauri::generate_context!())
         .expect("error while running 3D Lite Fast");
 }

@@ -1,6 +1,6 @@
 [package]
 name = "three-d-lite-fast"
-version = "0.5.7"
+version = "0.5.8"
 description = "3D Lite Fast: fast, read-only 3D model viewer"
 edition = "2021"
 license = "MIT"

@@ -38,6 +38,10 @@ svg { stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round
 .menupop .mh img { width: 20px; height: 20px; }
 .menupop .mi { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 4px; background: none; border: 0; text-align: left; color: var(--plf-fg); cursor: pointer; }
 .menupop .mi:hover { background: var(--plf-hover); }
+.menupop .msnap { display: flex; align-items: center; gap: 6px; padding: 0 8px 6px 8px; font: 11px var(--f-num); color: var(--muted); }
+.menupop .msnap span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.menupop .msnap button { background: none; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); font-size: 11px; padding: 1px 6px; cursor: pointer; }
+.menupop .msnap button:hover { color: var(--fg); }
 .menupop .msep { height: 1px; background: var(--plf-line); margin: 4px 0; }
 .subbar { display: flex; align-items: center; gap: 5px; padding: 5px 8px; flex-wrap: wrap; }
 .subbar { background: #131313; padding: 5px 8px; justify-content: center; }

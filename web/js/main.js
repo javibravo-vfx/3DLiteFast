@@ -11,7 +11,7 @@ import { createLookdev, LK_DEF, LK_RESET, LK_HDRIS, LK_FILMS, LK_FIELDS, LK_N, L
 import { enhanceNumbers, fpsMenu } from './numbers.js';
 import { logo, logoSet, logoReset, logoSave, onLogo, logoIsDefault } from './logo.js';
 
-export const VERSION = '0.5.7';
+export const VERSION = '0.5.8';
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 const fmtBytes = (b) => b > 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b > 1e6 ? (b / 1e6).toFixed(1) + ' MB' : (b / 1e3).toFixed(0) + ' KB';
@@ -429,7 +429,7 @@ const ld = createLookdev({
   onGpu: () => { const s = ld.ptState(); $('gpux').disabled = !s.tracer && !s.built; },
   onEnv: () => { $('env-st').textContent = ld.envName(); },
   saveFile: desktop.available ? (blob, name) => desktop.saveFile(blob, name) : null,
-  saveAuto: desktop.available ? (blob, name) => desktop.saveAuto(blob, name) : null,
+  saveAuto: desktop.available ? (blob, name) => desktop.saveAuto(blob, name, P.snapDir || '') : null,
   // el HDRI de 4K: en la app, de la caché (lo baja la primera vez); en el navegador, directo de Poly Haven
   hdri4k: (slug, size) => {
     if (!P.hdri4k) return Promise.resolve(null);
@@ -817,6 +817,14 @@ function bindUI() {
   $('m-4k').onchange = () => { P.hdri4k = $('m-4k').checked; savePrefs(); if (P.env === 'hdri' && P.hdri !== 'user') ld.loadHdri(P.hdri).catch(() => {}); };
   $('still-top').onclick = () => ld.still();
   $('snap-top').onclick = () => ld.snapshot();
+  // la carpeta de las capturas (sólo en la app): elegida en el engranaje, o Imágenes\3D Lite Fast
+  if (desktop.available) {
+    $('m-snapwrap').hidden = false; $('m-snapsep').hidden = false;
+    const showSnap = async () => { const d = P.snapDir || await desktop.snapDefault().catch(() => ''); $('m-snappath').textContent = d; $('m-snappath').title = d; $('m-snapdef').hidden = !P.snapDir; };
+    showSnap();
+    $('m-snapdir').onclick = async () => { const d = await desktop.pickFolder().catch(() => null); if (d) { P.snapDir = d; savePrefs(); showSnap(); toast('Snapshots go to ' + d); } };
+    $('m-snapdef').onclick = () => { P.snapDir = ''; savePrefs(); showSnap(); };
+  }
   // Reset de la vista: exposición 0, Lit, el Viewer por defecto, el entorno derecho y la cámara de vuelta al modelo
   $('c-reset').onclick = () => {
     P.ev = 0; P.mode = 'lit'; P.view = LK_DEF.view; P.rot = 0;

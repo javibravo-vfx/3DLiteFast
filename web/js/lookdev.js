@@ -467,7 +467,7 @@ export function createLookdev(ctx) {
       const d = [e[0] - p[0], e[1] - p[1]], l = Math.hypot(d[0], d[1]);
       return { a, e, u: d, ok: q.z < 1 && l > 10, n: l > 0 ? [d[0] / l, d[1] / l] : [0, 0], lw: LEN * k };
     });
-    return { p, ax, k, pos };
+    return { p, ax, k, pos: pos.clone() };
   }
   function gzHit(px, py) {
     const [w, h] = frameWH(), g = gizmo(w, h); if (!g) return -1;
@@ -490,7 +490,10 @@ export function createLookdev(ctx) {
     li.az = ((Math.atan2(dir.x, dir.z) * 180 / Math.PI - angles().light) % 360 + 540) % 360 - 180;
   }
   function gzDrag(e) {
-    const g0 = td.gz, dx = e.clientX - td.x0, dy = e.clientY - td.y0, li = P.lights[L.lsel]; if (!li) return;
+    // siempre desde donde estaba al empezar a arrastrar (lineal); Shift: fino
+    const g0 = td.gz, li = P.lights[L.lsel]; if (!li) return;
+    if (e.shiftKey !== td.fine) { td.fine = e.shiftKey; td.x0 = e.clientX - (e.clientX - td.x0) * (td.fine ? 4 : 0.25); td.y0 = e.clientY - (e.clientY - td.y0) * (td.fine ? 4 : 0.25); }
+    const f = td.fine ? 0.25 : 1, dx = (e.clientX - td.x0) * f, dy = (e.clientY - td.y0) * f;
     const pos = g0.pos.clone();
     if (td.axis === 3) {
       const q = cam.quaternion;
@@ -965,7 +968,7 @@ export function createLookdev(ctx) {
     if (L.tool === 'light' && P.lmode === 'move') {
       const r = el.frame.getBoundingClientRect(), ax = gzHit(e.clientX - r.left, e.clientY - r.top);
       if (L.playing) play(false);
-      if (ax >= 0) { const [w, h] = frameWH(); td.act = 'gizmo'; td.axis = ax; td.gz = gizmo(w, h); L.gzHot = ax; }
+      if (ax >= 0) { const [w, h] = frameWH(); td.act = 'gizmo'; td.axis = ax; td.gz = gizmo(w, h); td.fine = false; L.gzHot = ax; }
       else { const hit = lightHit(e); if (hit >= 0) { L.lsel = hit; ctx.onLights?.(); } else if (!P.lights.length) lightAdd('area'); td.act = 'none'; }
       overlay();
     } else if (L.tool === 'light') {

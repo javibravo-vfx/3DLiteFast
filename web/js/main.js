@@ -11,7 +11,7 @@ import { createLookdev, LK_DEF, LK_RESET, LK_HDRIS, LK_FILMS, LK_FIELDS, LK_N, L
 import { enhanceNumbers, fpsMenu } from './numbers.js';
 import { logo, logoSet, logoReset, logoSave, onLogo, logoIsDefault } from './logo.js';
 
-export const VERSION = '0.5.6';
+export const VERSION = '0.5.7';
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 const fmtBytes = (b) => b > 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b > 1e6 ? (b / 1e6).toFixed(1) + ' MB' : (b / 1e3).toFixed(0) + ' KB';
@@ -475,7 +475,7 @@ function toast(msg, bad) {
 const HINTS = {
   nav: () => PROFILE_HINTS[P.profile] + ' · RMB + WASD fly · ' + (P.lookdev ? 'F: back to the turntable camera' : 'F frame'),
   measure: () => 'Measure: click two points on the model · Esc clears',
-  light: () => P.lmode === 'move' ? `Gizmo (${{ local: 'Local', world: 'World', screen: 'Screen' }[P.lspace || 'local']}): drag an arrow to move the light along it, the square to move it on the screen · click a light to pick it` : P.lmode === 'orb' ? 'Move: drag to turn the selected light around the model · Shift + drag: distance' : 'Light: click on the model where the highlight should be (Shift: a new light) · drag a light on the view to move it',
+  light: () => P.lmode === 'move' ? `Gizmo (${{ local: 'Local', world: 'World', screen: 'Screen' }[P.lspace || 'local']}): drag an arrow to move the light along it, the square to move it on the screen (Shift: fine) · click a light to pick it` : P.lmode === 'orb' ? 'Move: drag to turn the selected light around the model · Shift + drag: distance' : 'Light: click on the model where the highlight should be (Shift: a new light) · drag a light on the view to move it',
   pixel: () => 'Pixel analyzer: hover to read a pixel · drag a box for its average, min and max · Esc clears',
 };
 let curTool = 'nav';

@@ -34,6 +34,8 @@ export function logoDraw(ctx, w, h, o = {}) {
   } else ctx.drawImage(img, b.x, y, b.w, b.h);
   ctx.restore();
 }
+// el logo de fábrica, con su forma, lugar y tamaño (el Reset de toda la app)
+export function logoFactory() { Object.assign(logo, DEF); try { localStorage.removeItem(KEY); } catch { /* */ } load(); listeners.forEach(f => f()); }
 export function logoSave() { try { localStorage.setItem(KEY, JSON.stringify(logo)); } catch { return false; } listeners.forEach(f => f()); return true; }
 export function logoSet(file) {
   return new Promise((res, rej) => {

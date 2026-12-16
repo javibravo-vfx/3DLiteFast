@@ -7,11 +7,11 @@ import { OrbitRig, attachNavigation, PROFILES, PROFILE_NAMES, PROFILE_HINTS } fr
 import { loadModel, entriesFromDrop, entryFromFile, entryBlob, extOf, MODEL_RE, TEX_RE } from './loaders.js';
 import { desktop } from './desktop.js';
 import { wsPatch, R3_VIEWS } from './color.js';
-import { createLookdev, LK_DEF, LK_RESET, LK_HDRIS, LK_FILMS, LK_FIELDS, lkObjN, lkAllN, lkClone } from './lookdev.js';
+import { createLookdev, LK_DEF, LK_RESET, LK_HDRIS, LK_FILMS, LK_FIELDS, LK_STAGES, lkObjN, lkAllN, lkClone } from './lookdev.js';
 import { enhanceNumbers, fpsMenu } from './numbers.js';
-import { logo, logoSet, logoReset, logoSave, onLogo, logoIsDefault } from './logo.js';
+import { logo, logoSet, logoReset, logoFactory, logoSave, onLogo, logoIsDefault } from './logo.js';
 
-export const VERSION = '0.6.0';
+export const VERSION = '0.6.1';
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 const fmtBytes = (b) => b > 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b > 1e6 ? (b / 1e6).toFixed(1) + ' MB' : (b / 1e3).toFixed(0) + ' KB';
@@ -20,21 +20,33 @@ const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;
 // ---------- preferencias (las del visor y las del Lookdev, juntas) ----------
 const PREF_KEY = '3dlitefast.prefs2';
 const VIEW_DEF = { mode: 'lit', grid: true, profile: 'maya', panel: true, lookdev: false, autoUpdate: true, updateChecked: 0, updateSkip: '', closed: {} };
-const saved = (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch { return {}; } })();
-const P = Object.assign(lkClone(LK_DEF), VIEW_DEF, saved, { fields: Object.assign({}, LK_DEF.fields, saved.fields || {}) });
-if (!Array.isArray(P.lights)) P.lights = [];
-if (!R3_VIEWS.some(v => v[0] === P.view)) P.view = LK_DEF.view;
-if (P.hdri === 'user') P.hdri = 'studio';
-if (!P.blackBg) { P.bgMode = 'color'; P.bg = '#000000'; P.blackBg = true; }
-if (P.env === 'colors') P.env = 'phys';
-if (P.twoSide === undefined) P.twoSide = false;
-if (!(+P.texEv > -10)) P.texEv = 0;
-if (!(+P.ttSpeed > 0)) P.ttSpeed = 3;
-if (!(+P.ttLightSpeed > 0)) P.ttLightSpeed = 3;
-// la hora del Physical sky: si no hay, la de la altura del sol (de tarde)
-if (!(P.skyHour >= 5 && P.skyHour <= 21)) P.skyHour = Math.round((18 - Math.asin(Math.max(-1, Math.min(1, (+P.sunEl || 40) / 68))) * 12 / Math.PI) * 4) / 4;
-if (P.hdri4k === undefined) P.hdri4k = true;
-const savePrefs = () => { try { localStorage.setItem(PREF_KEY, JSON.stringify(P)); } catch { /* sin storage */ } };
+// Remember (tilde del engranaje, apagado por defecto): con él la app guarda todo (HDRI, opciones, luces…) mientras se usa
+// y al cerrar, y lo vuelve a abrir así; sin él cada vez arranca como la primera vez. Lo de la app (updates, carpeta de las
+// capturas, 4K, NAV) se guarda siempre.
+const REMEMBER_KEY = '3dlitefast.remember';
+let remember = (() => { try { return localStorage.getItem(REMEMBER_KEY) === '1'; } catch { return false; } })();
+const APP_KEYS = ['autoUpdate', 'updateChecked', 'updateSkip', 'hdri4k', 'snapDir', 'profile'];
+const pickKeys = (o, keys) => Object.fromEntries(keys.filter(k => o[k] !== undefined).map(k => [k, o[k]]));
+const savedAll = (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch { return {}; } })();
+function freshPrefs(saved) {
+  const P = Object.assign(lkClone(LK_DEF), VIEW_DEF, saved, { fields: Object.assign({}, LK_DEF.fields, saved.fields || {}) });
+  if (!Array.isArray(P.lights)) P.lights = [];
+  if (!R3_VIEWS.some(v => v[0] === P.view)) P.view = LK_DEF.view;
+  if (P.hdri === 'user') P.hdri = 'studio';
+  if (!P.blackBg) { P.bgMode = 'color'; P.bg = '#000000'; P.blackBg = true; }
+  if (P.env === 'colors') P.env = 'phys';
+  if (P.twoSide === undefined) P.twoSide = false;
+  if (!(+P.texEv > -10)) P.texEv = 0;
+  if (!(+P.ttSpeed > 0)) P.ttSpeed = 3;
+  if (!(+P.ttLightSpeed > 0)) P.ttLightSpeed = 3;
+  // la hora del Physical sky: si no hay, la de la altura del sol (de tarde)
+  if (!(P.skyHour >= 5 && P.skyHour <= 21)) P.skyHour = Math.round((18 - Math.asin(Math.max(-1, Math.min(1, (+P.sunEl || 40) / 68))) * 12 / Math.PI) * 4) / 4;
+  if (P.hdri4k === undefined) P.hdri4k = true;
+  return P;
+}
+const P = freshPrefs(remember ? savedAll : pickKeys(savedAll, APP_KEYS));
+const savePrefs = () => { try { localStorage.setItem(PREF_KEY, JSON.stringify(remember ? P : pickKeys(P, APP_KEYS))); } catch { /* sin storage */ } };
+addEventListener('beforeunload', () => savePrefs());
 
 // ---------- renderer y escena ----------
 const view = $('view'), frameEl = $('frame');
@@ -207,6 +219,8 @@ async function openEntries(entries, label) {
     console.error(e); busy(''); toast(e.message || String(e), true); return;
   }
   if (seq !== loadSeq) { r.dispose?.(); return; }
+  // un modelo nuevo reemplaza al abierto sin tocar nada más: ni las opciones ni la cámara (F lo encuadra)
+  const replacing = !!M;
   clearModel();
   const pivot = new THREE.Group(); pivot.add(r.object);
   const root = new THREE.Group(); root.add(pivot); scene.add(root);
@@ -233,7 +247,7 @@ async function openEntries(entries, label) {
   r.manager.onProgress = redraw;
   ld.place();
   layoutGrid();
-  frameAll();
+  if (!replacing && !P.lookdev) frameAll(); else { ld.camApply(); ld.moved(); }
   applyMode();
   buildTree(); hiddenUI();
   setTimeline(r);
@@ -610,6 +624,8 @@ function buildPanel() {
       <div class="row"><label for="burn">Preview on the view</label><input id="burn" type="checkbox"></div>
       <div class="row"><label for="project">Project</label><input id="project" type="text" maxlength="60" placeholder="Project"></div>
       <div class="row"><label for="artist">Artist</label><input id="artist" type="text" maxlength="60" placeholder="Name"></div>
+      <div class="row" title="The stage on the top right of the burn-in, or type your own"><label for="stage">Stage</label><select id="stage">${opt(LK_STAGES.map(s => [s, s]))}<option value="custom">Custom…</option></select></div>
+      <div class="row" id="stage-c-r" hidden><label for="stage-c">Your stage</label><input id="stage-c" type="text" maxlength="24" placeholder="e.g. TECH CHECK"></div>
       <div class="fields" id="fields">${LK_FIELDS.map(([k, n]) => `<label><input type="checkbox" data-k="${k}"> ${n}</label>`).join('')}</div>
       <div class="row"><label for="bars">Info bars</label>${num('bars', 0.05, 0, 1)}</div>
       <div class="row"><label for="text">Text size</label><select id="text">${opt([['small', 'Small'], ['large', 'Large']])}</select></div>
@@ -680,6 +696,8 @@ function pills() {
   $('texev').hidden = !P.pg; setVal('tex-r', P.texEv); $('tex-n').textContent = (P.texEv >= 0 ? '+' : '') + (+P.texEv).toFixed(1); pr('c-grid', P.grid); pr('c-shadow', P.shadow); pr('c-ground', P.ground);
   pr('c-hq', P.hq); pr('c-dn', P.dn); pr('c-refs', P.refsOn !== false); pr('c-burn', P.burn); pr('c-logo', P.logo);
   $('c-hq').hidden = P.engine === 'pt'; $('c-dn').hidden = P.engine !== 'pt'; $('c-grid').hidden = !!P.lookdev;
+  { const custom = !LK_STAGES.includes(P.tag); setVal('stage', custom ? 'custom' : P.tag); $('stage-c-r').hidden = !custom; if (custom && document.activeElement !== $('stage-c')) $('stage-c').value = P.tag; }
+  $('m-remember').checked = remember;
   $('m-4k').checked = !!P.hdri4k; $('m-hq').checked = !!P.hq; $('m-grid').checked = !!P.grid; $('m-panel').checked = !!P.panel;
 }
 function turnUI(f) {
@@ -755,6 +773,14 @@ function bindPanel() {
   $('bgc').addEventListener('input', () => { P.bg = $('bgc').value; changed('env'); });
   document.querySelectorAll('#envseg button').forEach(b => b.onclick = () => { P.env = b.dataset.env; changed('envbuild'); });
   for (const id of ['project', 'artist']) $(id).addEventListener('input', () => { P[id] = $(id).value.slice(0, 60); savePrefs(); ld.dirty(); });
+  // la etapa del burn-in: una de la lista o una tuya
+  $('stage').addEventListener('change', () => {
+    const v = $('stage').value;
+    if (v === 'custom') { $('stage-c-r').hidden = false; $('stage-c').value = LK_STAGES.includes(P.tag) ? '' : P.tag; $('stage-c').focus(); if ($('stage-c').value) return; P.tag = 'WIP'; }
+    else P.tag = v;
+    savePrefs(); syncUI(); ld.dirty();
+  });
+  $('stage-c').addEventListener('input', () => { P.tag = $('stage-c').value.toUpperCase().slice(0, 24) || 'WIP'; savePrefs(); ld.dirty(); });
   $('fields').addEventListener('change', e => { const k = e.target.dataset.k; if (k) { P.fields[k] = e.target.checked; savePrefs(); ld.refsPlace(); ld.dirty(); } });
   const pickHdri = (v) => { if (!v) return; P.hdri = v; P.env = 'hdri'; savePrefs(); syncUI(); ld.loadHdri(v).catch(e => toast('Could not load the HDRI: ' + e.message, true)); };
   $('hdri').addEventListener('change', () => pickHdri($('hdri').value));
@@ -875,9 +901,16 @@ function bindUI() {
     $('m-snapdef').onclick = () => { P.snapDir = ''; savePrefs(); showSnap(); };
   }
   // Reset de la vista: exposición 0, Lit, el Viewer por defecto, el entorno derecho y la cámara de vuelta al modelo
+  // Reset: toda la app como la primera vez (el modelo queda). Dos clicks
+  let resetChip = 0;
   $('c-reset').onclick = () => {
-    P.ev = 0; P.mode = 'lit'; P.view = LK_DEF.view; P.rot = 0;
-    savePrefs(); applyMode(); changed('view'); changed('env'); resetView(); syncUI(); toast('View reset');
+    if (Date.now() - resetChip > 4000) { resetChip = Date.now(); toast('Click Reset again to put the whole app back to how it opens the first time'); return; }
+    resetChip = 0; resetAll();
+  };
+  $('m-remember').onchange = () => {
+    remember = $('m-remember').checked;
+    try { localStorage.setItem(REMEMBER_KEY, remember ? '1' : '0'); } catch { /* */ }
+    savePrefs(); toast(remember ? 'Settings are remembered: the app opens how you leave it' : 'Every time the app opens like the first time');
   };
   $('back').onclick = () => ld.back();
   // las pastillas: las mismas opciones que el panel
@@ -921,7 +954,7 @@ function bindUI() {
   $('menu').onclick = (e) => { e.stopPropagation(); $('menupop').hidden = !$('menupop').hidden; };
   document.addEventListener('pointerdown', (e) => { if (!$('menupop').hidden && !e.target.closest('.menuw')) $('menupop').hidden = true; });
   $('m-update').onclick = () => { $('menupop').hidden = true; if (desktop.available) checkUpdates(true); else toast('Updates are for the desktop app; the browser always runs the files it is served'); };
-  $('m-reset').onclick = () => { if (!confirmReset()) return; try { localStorage.removeItem(PREF_KEY); } catch { /* */ } location.reload(); };
+  $('m-reset').onclick = () => { if (!confirmReset()) return; $('menupop').hidden = true; resetAll(); };
   $('fullscreen').onclick = () => toggleFullscreen();
   $('up-auto').checked = P.autoUpdate;
   $('up-auto').onchange = () => { P.autoUpdate = $('up-auto').checked; savePrefs(); };
@@ -1004,6 +1037,25 @@ function confirmReset() {
 async function toggleFullscreen() {
   if (desktop.available) { await desktop.toggleFullscreen(); return; }
   if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {});
+}
+// toda la app como la primera vez que se abre: preferencias, HDRI, luces, turntable, burn-in, logo, objetos ocultos.
+// Quedan el modelo abierto y lo de la app (updates, carpeta de las capturas, 4K, NAV, Remember)
+function resetAll() {
+  const fresh = freshPrefs(pickKeys(P, APP_KEYS));
+  ld.play(false);
+  for (const k of Object.keys(P)) delete P[k];
+  Object.assign(P, fresh);
+  savePrefs(); logoFactory();
+  showAllHidden(); select(null); ld.L.lsel = -1;
+  document.body.classList.toggle('no-panel', !P.panel);
+  ld.engine?.(P.engine);
+  ld.lightsBuild();
+  ld.loadHdri(P.hdri).catch(() => {});
+  applyMode(); ld.place(); layoutGrid(); setLookdev(false); setTool('nav');
+  if (M) frameAll();
+  changed('env'); changed('refs'); changed('burn');
+  if (M) buildTree(); updateInfo(); syncUI(); hint();
+  toast('Everything back to how the app opens the first time');
 }
 function resetView() {
   if (P.lookdev) { for (const k of ['lens', 'elev', 'fill']) P[k] = LK_DEF[k]; ld.L.free = false; ld.back(); $('back').hidden = true; frameEl.classList.remove('free'); changed('cam'); }

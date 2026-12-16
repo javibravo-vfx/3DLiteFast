@@ -42,11 +42,13 @@ const LK_CHART = [[115, 82, 68], [194, 150, 130], [98, 122, 157], [87, 108, 67],
 const LK_PB_Q = { draft: [16, 3], preview: [64, 4], good: [256, 6], final: [1024, 8] };
 const LK_FONT = { monitor: { css: '--f-ui', w: 500, wv: 700, track: 0.07 }, mono: { css: '--f-num', w: 400, wv: 600, track: 0.02 } };
 const LK_TEXT = { small: 0.0125, large: 0.016 };
-export const LK_FIELDS = [['project', 'Project'], ['asset', 'Asset'], ['tag', 'LOOKDEV'], ['hdri', 'HDRI / sky'], ['rot', 'Rotation'], ['ev', 'Exposure'], ['lens', 'Lens'], ['film', 'Film'],
+// las etapas de producción para el burn-in (o una tuya)
+export const LK_STAGES = ['LOOKDEV', 'MODELING', 'SCULPT', 'TEXTURING', 'SHADING', 'GROOM', 'RIGGING', 'LAYOUT', 'ANIMATION', 'FX', 'CFX', 'LIGHTING', 'COMP', 'PREVIZ', 'SCAN', 'PHOTOGRAMMETRY', 'MATCHMOVE', 'WIP', 'REVIEW', 'APPROVED', 'FINAL'];
+export const LK_FIELDS = [['project', 'Project'], ['asset', 'Asset'], ['tag', 'Stage'], ['hdri', 'HDRI / sky'], ['rot', 'Rotation'], ['ev', 'Exposure'], ['lens', 'Lens'], ['film', 'Film'],
   ['view', 'Viewer'], ['engine', 'Engine'], ['frame', 'Frame'], ['pass', 'Pass'], ['date', 'Date'], ['artist', 'Artist']];
 export const LK_DEF = {
   env: 'hdri', hdri: 'studio', cs: 'lin', int: 1, rot: 0, ev: 0, bgMode: 'gradient', bg: '#3a3a3a', blur: 0, view: 'aces709',
-  fps: 24, film: 36, start: 1001, ttSpeed: 3, ttLightSpeed: 3, aa: 16, lmode: 'hl', lspace: 'local', logo: true, hq: true,
+  fps: 24, film: 36, start: 1001, ttSpeed: 3, ttLightSpeed: 3, tag: 'LOOKDEV', aa: 16, lmode: 'hl', lspace: 'local', logo: true, hq: true,
   skyCol: '#bfd4ff', gndCol: '#4a4238', skyInt: 1, sunAz: 135, sunEl: 40, skyT: 3, skyAlb: 0.1, sunInt: 2.4, lights: [], pxSpace: 'acescg',
   up: 'auto', yaw: 0, units: 'auto', ground: true, offX: 0, offY: 0, offZ: 0,
   chrome: true, grey: true, chart: true, shadow: true, refsOn: true, dir: 'ccw', lens: 50, elev: 10, fill: 0.8, engine: 'raster', spp: 512, bounces: 6, dn: true,
@@ -1084,7 +1086,8 @@ export function createLookdev(ctx) {
     x.fillStyle = '#ffffff';
     if (top && tx !== null) { x.textAlign = ctr ? 'center' : 'left'; one(top, sty.wv, ctr ? w * 0.46 : w * 0.7 - lw); x.fillText(top, tx, th / 2); }
     else if (top) { x.textAlign = 'left'; one(top, sty.wv, w * 0.4); x.fillText(top, pad, th / 2); }
-    if (P.fields.tag) { x.textAlign = 'right'; one('LOOKDEV', sty.wv, w * 0.26); x.fillText('LOOKDEV', w - pad - (lg && lg.pos === 'right' ? lw : 0), th / 2); }
+    const tag = String(P.tag || 'LOOKDEV').trim().toUpperCase();
+    if (P.fields.tag && tag) { x.textAlign = 'right'; one(tag, sty.wv, w * 0.26); x.fillText(tag, w - pad - (lg && lg.pos === 'right' ? lw : 0), th / 2); }
     if (rows.length) {
       const lh = fs * 1.7, bh = rows.length * lh + fs * 0.7; bar(h - bh, bh);
       rows.forEach((r, i) => drawRow(r, h - bh + fs * 0.35 + lh * (i + 0.5), fitF(r, w - 2 * pad)));

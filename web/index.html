@@ -50,6 +50,7 @@
     <div id="menupop" class="menupop" hidden>
       <div class="mh"><img src="img/logo.png" alt=""><b>3D Lite Fast</b> <span id="version" class="ver"></span></div>
       <button id="m-update" class="mi">Check for updates</button>
+      <label class="mi" title="On: the app keeps everything (HDRI, options, lights, turntable…) while you work and when you close it, and opens like that. Off: every time it opens like the first time"><input id="m-remember" type="checkbox"> Remember settings</label>
       <label class="mi"><input id="up-auto" type="checkbox"> Check for updates every day</label>
       <div class="msep"></div>
       <label class="mi"><input id="m-hq" type="checkbox"> Max quality when the view is still</label>
@@ -106,7 +107,7 @@
         <label class="vpchip evc" title="Exposure, in stops (EV), before the Viewer: both engines. Double-click the slider to reset">Exposure <input id="ev-r" type="range" min="-6" max="6" step="0.1" value="0"><b id="ev-n">+0.0</b></label>
         <label class="vpchip evc" id="tod" hidden title="Time of day of the Physical sky: the sun rises, crosses and sets (Environment, in the panel, has its direction and height). Double-click: 14:00">Time <input id="tod-r" type="range" min="5" max="21" step="0.25" value="14"><b id="tod-n">14:00</b></label>
         <label class="vpchip evc" id="texev" hidden title="Photogrammetry: exposure of all the textures together, in stops (the background stays). Double-click: 0">Textures <input id="tex-r" type="range" min="-4" max="4" step="0.1" value="0"><b id="tex-n">+0.0</b></label>
-        <button class="vpchip" id="c-reset" title="Reset the view: exposure 0, Lit, the default Viewer, the environment straight and the camera back on the model"><svg viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 3.5v3.7h3.7"/></svg>Reset</button>
+        <button class="vpchip" id="c-reset" title="Reset everything: the whole app back to how it opens the first time (HDRI, options, lights, turntable, burn-in, logo), the model stays. Two clicks"><svg viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 3.5v3.7h3.7"/></svg>Reset</button>
       </div>
       <div class="vrow tt-only">
         <button id="back" class="btn primary sm" hidden title="The view was moved: this is a free camera. Back to the turntable camera (F)">◉ Back to camera</button>

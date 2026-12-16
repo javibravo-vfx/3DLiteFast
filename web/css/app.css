@@ -276,3 +276,12 @@ select.vsel:hover { background-color: #333; color: var(--fg); }
 .lspace button.on { background: var(--accent-soft); color: var(--accent-text); border-color: var(--accent-line); }
 .lspace[hidden] { display: none !important; }
 #envseg button { padding: 3px 10px; white-space: nowrap; }
+
+.vpchip[hidden], .vcol[hidden] { display: none !important; }
+.vcol { width: 26px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; cursor: pointer; }
+.vcol::-webkit-color-swatch-wrapper { padding: 2px; } .vcol::-webkit-color-swatch { border: 0; border-radius: 4px; }
+.ttn { font: 11px var(--f-num); }
+/* objetos ocultos: aviso naranja abajo */
+.hidn { flex: none; border: 1px solid #c77a1d; background: rgb(240 140 30 / .16); color: #ffb24a; border-radius: 10px; padding: 1px 9px; font: 600 11px var(--f-num); cursor: pointer; white-space: nowrap; }
+.hidn:hover { background: rgb(240 140 30 / .3); color: #ffd08a; }
+.hidn[hidden] { display: none !important; }

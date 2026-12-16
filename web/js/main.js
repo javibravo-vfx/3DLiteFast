@@ -7,11 +7,11 @@ import { OrbitRig, attachNavigation, PROFILES, PROFILE_NAMES, PROFILE_HINTS } fr
 import { loadModel, entriesFromDrop, entryFromFile, entryBlob, extOf, MODEL_RE, TEX_RE } from './loaders.js';
 import { desktop } from './desktop.js';
 import { wsPatch, R3_VIEWS } from './color.js';
-import { createLookdev, LK_DEF, LK_RESET, LK_HDRIS, LK_FILMS, LK_FIELDS, LK_N, LK_OBJ, lkClone } from './lookdev.js';
+import { createLookdev, LK_DEF, LK_RESET, LK_HDRIS, LK_FILMS, LK_FIELDS, lkObjN, lkAllN, lkClone } from './lookdev.js';
 import { enhanceNumbers, fpsMenu } from './numbers.js';
 import { logo, logoSet, logoReset, logoSave, onLogo, logoIsDefault } from './logo.js';
 
-export const VERSION = '0.5.8';
+export const VERSION = '0.6.0';
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 const fmtBytes = (b) => b > 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b > 1e6 ? (b / 1e6).toFixed(1) + ' MB' : (b / 1e3).toFixed(0) + ' KB';
@@ -27,6 +27,12 @@ if (!R3_VIEWS.some(v => v[0] === P.view)) P.view = LK_DEF.view;
 if (P.hdri === 'user') P.hdri = 'studio';
 if (!P.blackBg) { P.bgMode = 'color'; P.bg = '#000000'; P.blackBg = true; }
 if (P.env === 'colors') P.env = 'phys';
+if (P.twoSide === undefined) P.twoSide = false;
+if (!(+P.texEv > -10)) P.texEv = 0;
+if (!(+P.ttSpeed > 0)) P.ttSpeed = 3;
+if (!(+P.ttLightSpeed > 0)) P.ttLightSpeed = 3;
+// la hora del Physical sky: si no hay, la de la altura del sol (de tarde)
+if (!(P.skyHour >= 5 && P.skyHour <= 21)) P.skyHour = Math.round((18 - Math.asin(Math.max(-1, Math.min(1, (+P.sunEl || 40) / 68))) * 12 / Math.PI) * 4) / 4;
 if (P.hdri4k === undefined) P.hdri4k = true;
 const savePrefs = () => { try { localStorage.setItem(PREF_KEY, JSON.stringify(P)); } catch { /* sin storage */ } };
 
@@ -84,13 +90,15 @@ function uvChecker() {
   return uvMat;
 }
 // Flat (unlit), como 3D Camera Pin: la textura o los colores por vértice tal cual, de los dos lados
+let flatNone = null;
 function flatOf(m) {
-  if (!m) return wsPatch(new THREE.MeshBasicMaterial({ color: 0xbfbfbf, side: THREE.DoubleSide }));
+  if (!m) { if (!flatNone) { flatNone = wsPatch(new THREE.MeshBasicMaterial({ color: 0xbfbfbf, side: THREE.DoubleSide })); flatNone.userData.flatBase = flatNone.color.clone(); } return flatNone; }
   if (flatCache.has(m)) return flatCache.get(m);
   const f = wsPatch(new THREE.MeshBasicMaterial({
     map: m.map || null, color: m.map ? 0xffffff : (m.color ? m.color.clone() : 0xffffff), vertexColors: !!m.vertexColors,
     side: THREE.DoubleSide, transparent: !!m.transparent, opacity: m.opacity ?? 1, alphaTest: m.alphaTest || 0,
   }));
+  f.userData.flatBase = f.color.clone();
   flatCache.set(m, f);
   return f;
 }
@@ -109,12 +117,40 @@ function displayMaterial(mesh, mode) {
 }
 function applyMode() {
   if (M) for (const o of M.meshes) o.material = displayMaterial(o, P.mode);
+  applySides();
   document.querySelectorAll('#shade button').forEach(b => b.classList.toggle('on', b.dataset.mode === P.mode));
   ld?.materialsChanged();
   redraw();
 }
 
+// ---------- 2-sided: las caras de atrás (adentro de los objetos) se ven sólo si está prendido ----------
+function applySides() {
+  if (!M) return;
+  const side = P.twoSide ? THREE.DoubleSide : THREE.FrontSide, gain = P.pg ? Math.pow(2, +P.texEv || 0) : 1;
+  for (const o of M.meshes) for (const m of [].concat(o.material || [])) {
+    if (!m) continue;
+    if (m.side !== side) { m.side = side; m.needsUpdate = true; }
+    // Photogrammetry: la exposición de las texturas (los materiales Flat), sin tocar el fondo
+    if (m.isMeshBasicMaterial && m.userData.flatBase) m.color.copy(m.userData.flatBase).multiplyScalar(gain);
+  }
+}
+// ---------- objetos ocultos (H, o el ojo en Scene): aviso naranja abajo ----------
+const hiddenSet = new Set();
+function setHidden(o, hide) {
+  o.visible = !hide; if (hide) hiddenSet.add(o); else hiddenSet.delete(o);
+  treeRows.get(o)?.classList.toggle('hid', !!hide);
+  if (hide && selected && (selected === o || o.getObjectById?.(selected.id))) select(null);
+  hiddenUI(); ld.materialsChanged?.(); ld.dirty(); redraw();
+}
+function showAllHidden() { for (const o of [...hiddenSet]) setHidden(o, false); }
+function hiddenUI() {
+  for (const o of [...hiddenSet]) if (!M || o.visible) hiddenSet.delete(o);
+  const n = hiddenSet.size, b = $('hidn');
+  b.hidden = !n; b.textContent = `${n} hidden · show all`;
+}
+
 function clearModel() {
+  hiddenSet.clear(); $('hidn').hidden = true;
   if (!M) return;
   M.abc?.dispose?.();
   M.mixer?.stopAllAction();
@@ -199,7 +235,7 @@ async function openEntries(entries, label) {
   layoutGrid();
   frameAll();
   applyMode();
-  buildTree();
+  buildTree(); hiddenUI();
   setTimeline(r);
   busy('');
   document.body.classList.add('has-model');
@@ -327,7 +363,7 @@ function buildTree() {
     tw.onclick = (e) => { e.stopPropagation(); expand(box.hidden); };
     row.onclick = () => select(o === M.object && !o.isMesh ? null : o);
     row.ondblclick = () => { select(o); frameAll(); };
-    eye.onclick = (e) => { e.stopPropagation(); o.visible = !o.visible; row.classList.toggle('hid', !o.visible); ld.dirty(); };
+    eye.onclick = (e) => { e.stopPropagation(); setHidden(o, o.visible); };
     if (depth < 1 || (kids.length === 1 && depth < 4)) expand(true);
   };
   make(M.object, 0, tree);
@@ -560,7 +596,9 @@ function buildPanel() {
       <p class="note">The balls and the chart stay in the lower right corner of the frame.</p>
       ${resetBtn('refs')}`, 'lk-only'),
     sec('turn', 'Turntable &amp; camera', `
-      <p class="note">Fixed length: frames 1–${LK_OBJ} the camera and the light orbit the model together, frames ${LK_OBJ + 1}–${LK_N} the light alone turns 360°. <span id="turn-fps"></span></p>
+      <p class="note"><span id="turn-len"></span> <span id="turn-fps"></span></p>
+      <div class="row" title="Degrees per frame of the camera around the model: 3 is a turn in 120 frames"><label for="tts">Camera speed</label>${num('tts', 0.1, 0.1, 90, '°/fr')}</div>
+      <div class="row" title="Degrees per frame of the light alone, after the camera turn: 3 is a turn in 120 frames"><label for="ttls">Light speed</label>${num('ttls', 0.1, 0.1, 90, '°/fr')}</div>
       <div class="row"><label for="dir">Direction</label><select id="dir">${opt([['ccw', 'Counter-clockwise'], ['cw', 'Clockwise']])}</select></div>
       <div class="row"><label for="lens">Lens</label>${num('lens', 1, 4, 600, 'mm')}</div>
       <div class="row"><label for="filmp">Film back</label><select id="filmp">${opt(LK_FILMS.map(([w, n]) => [String(w), n]))}<option value="custom">Custom</option></select></div>
@@ -588,7 +626,7 @@ function buildPanel() {
       <div class="row"><label for="logo-c">Circle mask</label><input id="logo-c" type="checkbox"></div>
       <div class="row"><label for="logo-p">Position</label><select id="logo-p">${opt([['left', 'Left'], ['center', 'Centre'], ['right', 'Right']])}</select></div>
       <div class="row"><label for="logo-s">Logo size</label>${num('logo-s', 0.5, 2, 30, '%')}</div>
-      <p class="note">All ${LK_N} frames from the turntable camera, with the engine of the view and the burn-in. Still PNG saves the frame on the view, with the same size and quality.</p>
+      <p class="note">All the frames of the turntable (its length comes from the speeds), from the turntable camera, with the engine of the view and the burn-in. Still PNG saves the frame on the view, with the same size and quality.</p>
       <div class="row r"><button class="btn sm" id="still2">Still PNG</button><button class="btn primary sm" id="pb2">Playblast</button></div>
       ${resetBtn('pb')}`, 'lk-only'),
   ].join('');
@@ -606,7 +644,7 @@ function buildPanel() {
 function setVal(id, v) { const e = $(id); if (!e || document.activeElement === e || e.parentNode?.classList?.contains('scrubbing')) return; if (e.type === 'checkbox') e.checked = !!v; else e.value = v; }
 function syncUI() {
   for (const [id, k] of [['int', 'int'], ['skyint', 'skyInt'], ['sunaz', 'sunAz'], ['sunel', 'sunEl'], ['sunint', 'sunInt'], ['skyt', 'skyT'], ['skyalb', 'skyAlb'], ['rot', 'rot'], ['blur', 'blur'], ['ev', 'ev'],
-    ['spp', 'spp'], ['bounces', 'bounces'], ['lens', 'lens'], ['film', 'film'], ['elev', 'elev'], ['fill', 'fill'], ['v-lens', 'lens'], ['v-film', 'film'], ['v-elev', 'elev'], ['v-fill', 'fill'],
+    ['spp', 'spp'], ['bounces', 'bounces'], ['lens', 'lens'], ['film', 'film'], ['elev', 'elev'], ['fill', 'fill'], ['v-lens', 'lens'], ['v-film', 'film'], ['v-tts', 'ttSpeed'], ['tts', 'ttSpeed'], ['ttls', 'ttLightSpeed'], ['v-elev', 'elev'], ['v-fill', 'fill'],
     ['bars', 'bars'], ['start', 'start'], ['offx', 'offX'], ['offy', 'offY'], ['offz', 'offZ'], ['project', 'project'], ['artist', 'artist']]) setVal(id, P[k]);
   for (const [id, k] of [['up', 'up'], ['yaw', 'yaw'], ['units', 'units'], ['cs', 'cs'], ['bgmode', 'bgMode'], ['dir', 'dir'], ['text', 'text'], ['font', 'font'], ['align', 'align'], ['talign', 'talign'], ['pbsize', 'pbSize'], ['pbq', 'pbQ'], ['viewxf', 'view'], ['nav', 'profile']]) setVal(id, String(P[k]));
   for (const [id, k] of [['ground', 'ground'], ['shadow', 'shadow'], ['dn', 'dn'], ['chrome', 'chrome'], ['grey', 'grey'], ['chart', 'chart'], ['burn', 'burn'], ['logo-on', 'logo']]) setVal(id, P[k]);
@@ -625,7 +663,7 @@ function syncUI() {
   $('lm-hl').classList.toggle('on', P.lmode !== 'orb' && P.lmode !== 'move'); $('lm-orb').classList.toggle('on', P.lmode === 'orb'); $('lm-move').classList.toggle('on', P.lmode === 'move');
   $('lspace').hidden = P.lmode !== 'move'; for (const b of $('lspace').children) b.classList.toggle('on', b.dataset.sp === (P.lspace || 'local'));
   setVal('p-fps', +(+P.fps).toFixed(3));
-  const dur = +(LK_N / (+P.fps || 24)).toFixed(2);
+  const dur = +(lkAllN(P) / (+P.fps || 24)).toFixed(2);
   $('p-dur').textContent = `${dur} s`; $('turn-fps').textContent = `${+(+P.fps).toFixed(3)} fps, ${dur} s.`;
   $('env-st').textContent = ld.envName();
   $('model-st').textContent = M ? `${M.unit === 1 ? 'm' : ({ 0.01: 'cm', 0.001: 'mm', 0.0254: 'in' })[M.unit] || ''} · ${(M.upUsed || 'y').toUpperCase()} up` : '';
@@ -633,16 +671,23 @@ function syncUI() {
   $('timeline').hidden = !T || P.lookdev; $('turnbar').hidden = !P.lookdev;
 }
 // las pastillas de arriba de la vista y el menú: lo mismo que el panel, prendido o apagado
+const hhmm = (h) => `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`;
 function pills() {
   const pr = (id, on) => { const e = $(id); if (e) e.setAttribute('aria-pressed', String(!!on)); };
-  pr('turntable', P.lookdev); pr('c-show', P.bgMode === 'hdri'); pr('c-grid', P.grid); pr('c-shadow', P.shadow); pr('c-ground', P.ground);
+  pr('turntable', P.lookdev); pr('photogram', !!P.pg); pr('c-2side', P.twoSide);
+  setVal('bg-q', P.bgMode); $('bg-c').hidden = P.bgMode !== 'color'; setVal('bg-c', P.bg);
+  $('tod').hidden = P.env !== 'phys'; setVal('tod-r', P.skyHour); $('tod-n').textContent = hhmm(P.skyHour);
+  $('texev').hidden = !P.pg; setVal('tex-r', P.texEv); $('tex-n').textContent = (P.texEv >= 0 ? '+' : '') + (+P.texEv).toFixed(1); pr('c-grid', P.grid); pr('c-shadow', P.shadow); pr('c-ground', P.ground);
   pr('c-hq', P.hq); pr('c-dn', P.dn); pr('c-refs', P.refsOn !== false); pr('c-burn', P.burn); pr('c-logo', P.logo);
   $('c-hq').hidden = P.engine === 'pt'; $('c-dn').hidden = P.engine !== 'pt'; $('c-grid').hidden = !!P.lookdev;
   $('m-4k').checked = !!P.hdri4k; $('m-hq').checked = !!P.hq; $('m-grid').checked = !!P.grid; $('m-panel').checked = !!P.panel;
 }
 function turnUI(f) {
-  $('p-f').value = f; $('p-n').textContent = ld.fno(f); $('p-end').textContent = ld.fno(LK_N);
-  $('p-pass').textContent = f <= LK_OBJ ? `Model turns · ${ld.fno(1)}–${ld.fno(LK_OBJ)}` : `Light turns · ${ld.fno(LK_OBJ + 1)}–${ld.fno(LK_N)}`;
+  const nO = lkObjN(P), nA = lkAllN(P);
+  $('p-f').max = nA; $('p-f').value = f; $('p-n').textContent = ld.fno(f); $('p-end').textContent = ld.fno(nA);
+  $('p-pass').textContent = f <= nO ? `Model turns · ${ld.fno(1)}–${ld.fno(nO)}` : `Light turns · ${ld.fno(nO + 1)}–${ld.fno(nA)}`;
+  $('v-ttn').textContent = `${nO} fr / turn`;
+  if ($('turn-len')) $('turn-len').textContent = `Frames ${ld.fno(1)}–${ld.fno(nO)}: the camera and the light turn around the model (${nO} frames); ${ld.fno(nO + 1)}–${ld.fno(nA)}: the light alone turns 360° (${nA - nO} frames).`;
 }
 function lightsUI() {
   const n = P.lights.length, L = ld.L;
@@ -679,6 +724,8 @@ function changed(kind) {
     updateInfo(); redraw();
   }
   else if (kind === 'cam') { ld.camApply(); ld.moved(); }
+  // la velocidad cambia el largo del turntable: el cuadro queda en el mismo punto de la vuelta (o al final)
+  else if (kind === 'turn') { const f = Math.min(ld.L.frame, lkAllN(P)); ld.L.frame = 0; ld.setFrame(f); turnUI(f); syncUI(); }
   else if (kind === 'refs') { ld.refsPlace(); ld.shadowVis(); ld.dirty(); }
   else if (kind === 'pt') { const t = ld.L.tracer; if (t) { t.bounces = P.bounces; t.reset(); } ld.dirty(); }
   else ld.dirty();
@@ -689,6 +736,8 @@ function bindPanel() {
   bindNum('skyint', 'skyInt', 'envbuild', 0, 20); bindNum('sunaz', 'sunAz', 'envbuild', -360, 360); bindNum('sunel', 'sunEl', 'envbuild', -10, 90);
   bindNum('sunint', 'sunInt', 'envbuild', 0, 20); bindNum('skyt', 'skyT', 'envbuild', 1.7, 10); bindNum('skyalb', 'skyAlb', 'envbuild', 0, 1);
   bindNum('spp', 'spp', 'pt', 1, 100000); bindNum('bounces', 'bounces', 'pt', 1, 30);
+  for (const id of ['v-tts', 'tts']) bindNum(id, 'ttSpeed', 'turn', 0.1, 90);
+  bindNum('ttls', 'ttLightSpeed', 'turn', 0.1, 90);
   for (const p of ['', 'v-']) { bindNum(p + 'lens', 'lens', 'cam', 4, 600); bindNum(p + 'film', 'film', 'cam', 4, 80); bindNum(p + 'elev', 'elev', 'cam', -30, 80); bindNum(p + 'fill', 'fill', 'cam', 0.3, 2); }
   bindNum('bars', 'bars', 'burn', 0, 1);
   for (const a of ['x', 'y', 'z']) bindNum('off' + a, 'off' + a.toUpperCase(), 'move', -1000, 1000);
@@ -832,7 +881,34 @@ function bindUI() {
   };
   $('back').onclick = () => ld.back();
   // las pastillas: las mismas opciones que el panel
-  $('c-show').onclick = () => { if (P.bgMode === 'hdri') P.bgMode = P.bgPrev || 'color'; else { P.bgPrev = P.bgMode; P.bgMode = 'hdri'; } changed('env'); };
+  // el fondo, sobre la vista: HDRI / sky, gradiente o un color
+  $('bg-q').addEventListener('change', () => { P.bgMode = $('bg-q').value; changed('env'); });
+  $('bg-c').addEventListener('input', () => { P.bg = $('bg-c').value; setVal('bgc', P.bg); changed('env'); });
+  // 2-sided: apagado, sólo el lado de afuera de las caras
+  $('c-2side').onclick = () => { P.twoSide = !P.twoSide; savePrefs(); applyMode(); pills(); };
+  // Photogrammetry: Flat, fondo negro, sin shadow catcher, las texturas tal cual (sRGB). Otra vez: vuelve todo a como estaba
+  const PG_KEYS = ['mode', 'bgMode', 'bg', 'view', 'shadow'];
+  $('photogram').onclick = () => {
+    if (P.pg) { Object.assign(P, P.pg); P.pg = null; }
+    else { P.pg = Object.fromEntries(PG_KEYS.map(k => [k, P[k]])); Object.assign(P, { mode: 'flat', bgMode: 'color', bg: '#000000', view: 'srgb', shadow: false }); }
+    savePrefs(); applyMode(); changed('view'); changed('env'); changed('refs'); syncUI();
+    toast(P.pg ? 'Photogrammetry: Flat, black background, textures as they are · click again to go back' : 'Back to how it was');
+  };
+  // Photogrammetry: la exposición de todas las texturas juntas
+  $('tex-r').addEventListener('input', () => { P.texEv = +$('tex-r').value; $('tex-n').textContent = (P.texEv >= 0 ? '+' : '') + P.texEv.toFixed(1); savePrefs(); applySides(); ld.dirty(); });
+  $('tex-r').addEventListener('dblclick', () => { P.texEv = 0; savePrefs(); applySides(); syncUI(); ld.dirty(); });
+  // la hora del Physical sky: el sol sale a las 6, está más alto al mediodía y se pone a las 18; gira 15° por hora
+  let todRaf = 0;
+  const setHour = (h) => {
+    const old = +P.skyHour || 14; P.skyHour = h;
+    P.sunEl = Math.max(-8, Math.round(68 * Math.sin(Math.PI * (h - 6) / 12) * 10) / 10);
+    P.sunAz = Math.round((((+P.sunAz || 0) + (h - old) * 15) % 360 + 540) % 360 - 180);
+    $('tod-n').textContent = hhmm(h); setVal('sunel', P.sunEl); setVal('sunaz', P.sunAz); savePrefs();
+    if (!todRaf) todRaf = requestAnimationFrame(() => { todRaf = 0; changed('envbuild'); });
+  };
+  $('tod-r').addEventListener('input', () => setHour(+$('tod-r').value));
+  $('tod-r').addEventListener('dblclick', () => { setHour(14); syncUI(); });
+  $('hidn').onclick = () => showAllHidden();
   $('c-shadow').onclick = () => { P.shadow = !P.shadow; changed('refs'); };
   $('c-ground').onclick = () => { P.ground = !P.ground; changed('move'); };
   $('c-dn').onclick = () => { P.dn = !P.dn; changed('pt'); };
@@ -878,12 +954,14 @@ function bindUI() {
     const k = e.key.toLowerCase();
     if ((e.ctrlKey || e.metaKey) && k === 'o') { e.preventDefault(); $('open').click(); return; }
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && k === 's') { e.preventDefault(); if (M) ld.snapshot(); return; }
+    if (e.altKey && k === 'h' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); showAllHidden(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'F11') { e.preventDefault(); toggleFullscreen(); return; }
     if (k === 'f') { if (P.lookdev && ld.isFree()) ld.back(); else if (!P.lookdev) frameAll(); }
     else if (k === 'a' && !P.lookdev) { select(null); frameAll(); }
     else if (k >= '1' && k <= '5') { P.mode = ['lit', 'flat', 'clay', 'wire', 'uv'][+k - 1]; savePrefs(); applyMode(); }
     else if (k === 'g') $('c-grid').click();
+    else if (k === 'h' && !e.shiftKey) { if (selected && M) { setHidden(selected, true); toast('Hidden · Alt+H or the orange notice below: show all'); } else if (hiddenSet.size) toast('Pick an object to hide it · Alt+H: show all'); }
     else if (k === 'p') $('panel-toggle').click();
     else if (k === 'escape' && !$('menupop').hidden) { $('menupop').hidden = true; }
     else if (k === 't') setLookdev(!P.lookdev);

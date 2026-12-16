@@ -24,6 +24,7 @@
   <span class="grow"></span>
   <div class="vrow top">
     <button class="vpchip tt" id="turntable" aria-pressed="false" title="Turntable (T): 16:9 frame, turntable camera, references, burn-in, Still PNG and Playblast, like the Lookdev of 3D Camera Pin"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="16" rx="9" ry="3"/><path d="M12 13V4M9 7l3-3 3 3"/></svg>Turntable</button>
+    <button class="vpchip tt" id="photogram" aria-pressed="false" title="Photogrammetry: Flat (unlit, the HDRI and the lights do not touch it), black background, no shadow catcher, the textures as they are (Viewer: sRGB). Click again to go back to how it was"><svg viewBox="0 0 24 24"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><path d="M12 7.5 16 10v4.5L12 17l-4-2.5V10z"/></svg>Photogrammetry</button>
     <span class="vsep"></span>
     <div class="seg" id="shade" role="group" aria-label="Shading">
       <button data-mode="lit" title="Lit: the materials of the file, lit by the environment and the lights (1)">Lit</button>
@@ -90,10 +91,12 @@
   <div class="viewer">
     <div class="vbar">
       <div class="vrow">
-        <button class="vpchip" id="c-show" aria-pressed="false" title="Show the HDRI / sky behind the model (it lights it anyway)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c3 3 3 13 0 16M12 4c-3 3-3 13 0 16"/></svg>HDRI</button>
+        <select class="vsel" id="bg-q" title="Background behind the model (the HDRI / sky lights it anyway)"><option value="hdri">BG: HDRI / sky</option><option value="gradient">BG: Gradient</option><option value="color">BG: Color</option></select>
+        <input type="color" id="bg-c" class="vcol" title="Background color" hidden>
         <button class="vpchip" id="c-grid" aria-pressed="true" title="Grid (G)"><svg viewBox="0 0 24 24"><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg>Grid</button>
         <button class="vpchip" id="c-shadow" aria-pressed="true" title="Shadow catcher: contact shadow (Raster), grey floor with real shadows (Path trace)"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="18" rx="8" ry="2.5"/><circle cx="12" cy="9" r="4.5"/></svg>Shadow</button>
         <button class="vpchip" id="c-ground" aria-pressed="true" title="On the ground, centred (off: where it is in the file)"><svg viewBox="0 0 24 24"><path d="M3 20h18"/><rect x="8" y="8" width="8" height="10" rx="1"/></svg>Ground</button>
+        <button class="vpchip" id="c-2side" aria-pressed="false" title="Two-sided: show the inside faces (the back of the faces) of the objects. Off: you see only the outside, and through open meshes"><svg viewBox="0 0 24 24"><path d="M4 7l8-3 8 3v10l-8 3-8-3z"/><path d="M12 4v16" stroke-dasharray="2 2"/></svg>2-sided</button>
         <button class="vpchip" id="c-hq" aria-pressed="true" title="Max quality (Raster): while the view is still, renders averaged with the camera moved less than a pixel"><svg viewBox="0 0 24 24"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/></svg>Max quality</button>
         <button class="vpchip" id="c-dn" aria-pressed="true" title="Denoise (Path trace)"><svg viewBox="0 0 24 24"><path d="M4 12c3-6 5 6 8 0s5 6 8 0"/></svg>Denoise</button>
         <button class="vpchip tt-only" id="c-refs" aria-pressed="true" title="References: chrome ball, 18% grey ball and ColorChecker"><svg viewBox="0 0 24 24"><circle cx="8" cy="12" r="4"/><circle cx="17" cy="12" r="3"/></svg>Refs</button>
@@ -101,6 +104,8 @@
         <button class="vpchip tt-only" id="c-logo" aria-pressed="true" title="Logo on the burn-in, the stills and the playblast"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.6v8.8L12 21l-8-4.6V7.6z"/><path d="M4 7.6 12 12l8-4.4M12 12v9"/></svg>Logo</button>
         <span class="vsep"></span>
         <label class="vpchip evc" title="Exposure, in stops (EV), before the Viewer: both engines. Double-click the slider to reset">Exposure <input id="ev-r" type="range" min="-6" max="6" step="0.1" value="0"><b id="ev-n">+0.0</b></label>
+        <label class="vpchip evc" id="tod" hidden title="Time of day of the Physical sky: the sun rises, crosses and sets (Environment, in the panel, has its direction and height). Double-click: 14:00">Time <input id="tod-r" type="range" min="5" max="21" step="0.25" value="14"><b id="tod-n">14:00</b></label>
+        <label class="vpchip evc" id="texev" hidden title="Photogrammetry: exposure of all the textures together, in stops (the background stays). Double-click: 0">Textures <input id="tex-r" type="range" min="-4" max="4" step="0.1" value="0"><b id="tex-n">+0.0</b></label>
         <button class="vpchip" id="c-reset" title="Reset the view: exposure 0, Lit, the default Viewer, the environment straight and the camera back on the model"><svg viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 3.5v3.7h3.7"/></svg>Reset</button>
       </div>
       <div class="vrow tt-only">
@@ -111,6 +116,9 @@
         <label class="camh" title="Height of the camera: its angle above the centre of the model">HEIGHT <input id="v-elev" class="mini" type="number" step="0.5" min="-30" max="80" data-unit="°"></label>
         <span class="vsep"></span>
         <label class="camh" title="Zoom: how much of the frame the model takes; 1 fills it, 2 is twice as close">ZOOM <input id="v-fill" class="mini" type="number" step="0.01" min="0.3" max="2"></label>
+        <span class="vsep"></span>
+        <label class="camh" title="Speed of the camera around the model, in degrees per frame: 3 is a turn in 120 frames, 1.5 in 240. The light turn has its own speed in the panel">SPEED <input id="v-tts" class="mini" type="number" step="0.1" min="0.1" max="90" data-unit="°/fr"></label>
+        <span class="muted ttn" id="v-ttn"></span>
       </div>
     </div>
   <div id="view" tabindex="0">
@@ -145,6 +153,7 @@
     </div>
   </div>
     <div class="ibar">
+      <button id="hidn" class="hidn" hidden title="Objects hidden with H (or the eye in Scene). Click or Alt+H: show them all"></button>
       <span id="stats" class="stats"></span>
       <span id="hint" class="hint"></span>
       <span id="lk-st" class="lkst"></span>

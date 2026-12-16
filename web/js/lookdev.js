@@ -17,7 +17,10 @@ import { skyBake, SKY_K, sunWorldDir } from './sky.js';
 import { logoReady, logoBox, logoDraw } from './logo.js';
 
 // ---------- constantes ----------
-export const LK_OBJ = 120, LK_LIGHT = 120, LK_N = LK_OBJ + LK_LIGHT; // cuadros 1–120: el modelo; 121–240: la luz
+// el turntable: primero la cámara (y la luz) dan la vuelta al modelo, después la luz sola. Cuántos cuadros dura cada vuelta
+// sale de la velocidad, en grados por cuadro (3°/cuadro: 120 cuadros, como antes)
+export const lkTurnFrames = (deg) => Math.max(4, Math.min(3600, Math.round(360 / Math.max(0.1, +deg || 3))));
+export const lkObjN = (P) => lkTurnFrames(P.ttSpeed), lkLightN = (P) => lkTurnFrames(P.ttLightSpeed), lkAllN = (P) => lkObjN(P) + lkLightN(P);
 export const LK_ASPECT = 16 / 9;
 // los originales de 4K en Poly Haven (slug, tamaño del .hdr): mismos HDRIs que los chicos de la app
 const HDRI_4K = {
@@ -43,7 +46,7 @@ export const LK_FIELDS = [['project', 'Project'], ['asset', 'Asset'], ['tag', 'L
   ['view', 'Viewer'], ['engine', 'Engine'], ['frame', 'Frame'], ['pass', 'Pass'], ['date', 'Date'], ['artist', 'Artist']];
 export const LK_DEF = {
   env: 'hdri', hdri: 'studio', cs: 'lin', int: 1, rot: 0, ev: 0, bgMode: 'gradient', bg: '#3a3a3a', blur: 0, view: 'aces709',
-  fps: 24, film: 36, start: 1001, aa: 16, lmode: 'hl', lspace: 'local', logo: true, hq: true,
+  fps: 24, film: 36, start: 1001, ttSpeed: 3, ttLightSpeed: 3, aa: 16, lmode: 'hl', lspace: 'local', logo: true, hq: true,
   skyCol: '#bfd4ff', gndCol: '#4a4238', skyInt: 1, sunAz: 135, sunEl: 40, skyT: 3, skyAlb: 0.1, sunInt: 2.4, lights: [], pxSpace: 'acescg',
   up: 'auto', yaw: 0, units: 'auto', ground: true, offX: 0, offY: 0, offZ: 0,
   chrome: true, grey: true, chart: true, shadow: true, refsOn: true, dir: 'ccw', lens: 50, elev: 10, fill: 0.8, engine: 'raster', spp: 512, bounces: 6, dn: true,
@@ -54,7 +57,7 @@ export const LK_RESET = {
   model: ['up', 'yaw', 'units', 'ground', 'offX', 'offY', 'offZ'],
   env: ['env', 'cs', 'int', 'rot', 'bgMode', 'bg', 'blur', 'skyCol', 'gndCol', 'skyInt', 'sunAz', 'sunEl', 'skyT', 'skyAlb', 'sunInt'],
   lights: ['lights'],
-  turn: ['dir', 'lens', 'film', 'elev', 'fill'],
+  turn: ['dir', 'ttSpeed', 'ttLightSpeed', 'lens', 'film', 'elev', 'fill'],
   refs: ['chrome', 'grey', 'chart', 'shadow'],
   pt: ['spp', 'bounces', 'dn'],
   burn: ['burn', 'fields', 'text', 'font', 'align', 'talign', 'bars'],
@@ -272,8 +275,8 @@ export function createLookdev(ctx) {
   function angles(f = L.frame) {
     if (!look()) return { orbit: 0, light: 0 };
     const s = P.dir === 'cw' ? -1 : 1;
-    const orbit = f <= LK_OBJ ? s * 360 * (f - 1) / LK_OBJ : 0;
-    const light = f > LK_OBJ ? s * 360 * (f - 1 - LK_OBJ) / LK_LIGHT : 0;
+    const orbit = f <= lkObjN(P) ? s * 360 * (f - 1) / lkObjN(P) : 0;
+    const light = f > lkObjN(P) ? s * 360 * (f - 1 - lkObjN(P)) / lkLightN(P) : 0;
     return { orbit, light: orbit + light };
   }
   function env() {
@@ -722,7 +725,7 @@ export function createLookdev(ctx) {
     let more = false;
     if (L.playing) {
       const f = Math.floor(L.f0 + (performance.now() - L.t0) / 1000 * fps());
-      setFrame(((f - 1) % LK_N) + 1, true); more = true;
+      setFrame(((f - 1) % lkAllN(P)) + 1, true); more = true;
     }
     camApply();
     const m = M();
@@ -755,7 +758,7 @@ export function createLookdev(ctx) {
     ctx.onStatus?.(t);
   }
   function setFrame(f, playing) {
-    f = Math.max(1, Math.min(LK_N, Math.round(f)));
+    f = Math.max(1, Math.min(lkAllN(P), Math.round(f)));
     if (f === L.frame && !playing) return;
     L.frame = f; ctx.onFrame?.(f);
     env(); camApply();
@@ -763,7 +766,7 @@ export function createLookdev(ctx) {
   }
   function play(on = !L.playing) {
     L.playing = !!on && !!M() && look();
-    if (L.playing) { if (L.frame >= LK_N) L.frame = 1; L.f0 = L.frame; L.t0 = performance.now(); }
+    if (L.playing) { if (L.frame >= lkAllN(P)) L.frame = 1; L.f0 = L.frame; L.t0 = performance.now(); }
     ctx.onPlay?.(L.playing); ctx.redraw();
   }
 
@@ -1038,8 +1041,8 @@ export function createLookdev(ctx) {
     if (F.film) r1.push(['Film', `${+P.film} mm`]);
     if (F.view) r1.push(['View', (R3_VIEWS.find(v => v[0] === curView()) || ['', ''])[1].replace(' (no tone map)', '')]);
     if (F.engine) r1.push(['Engine', P.engine === 'pt' ? 'Path trace' : 'Raster']);
-    if (F.frame) r2.push(['Frame', `${String(lkFno(f)).padStart(4, '0')} / ${String(lkFno(LK_N)).padStart(4, '0')}`]);
-    if (F.pass) r2.push(['', f <= LK_OBJ ? 'Model turns' : 'Light turns']);
+    if (F.frame) r2.push(['Frame', `${String(lkFno(f)).padStart(4, '0')} / ${String(lkFno(lkAllN(P))).padStart(4, '0')}`]);
+    if (F.pass) r2.push(['', f <= lkObjN(P) ? 'Model turns' : 'Light turns']);
     if (F.date) r2.push(['Date', new Date().toLocaleDateString('sv-SE')]);
     if (F.artist && P.artist) r2.push(['Artist', P.artist]);
     return { top, rows: [r1, r2].filter(r => r.length) };
@@ -1171,7 +1174,7 @@ export function createLookdev(ctx) {
     const q = pt ? (LK_PB_Q[P.pbQ] ? { spp: LK_PB_Q[P.pbQ][0], bounces: LK_PB_Q[P.pbQ][1] } : { spp: P.spp, bounces: P.bounces }) : null;
     play(false); L.pbBusy = true; pb.cancel = false;
     if (pb.url) { URL.revokeObjectURL(pb.url); pb.url = ''; }
-    ui.open(`${pbName()} · frames ${lkFno(1)}–${lkFno(LK_N)} at ${fps()} fps · ${W} × ${H} · ${pt ? `path trace, ${q.spp} samples, ${q.bounces} bounces per frame` : (+P.aa > 1 ? `raster, Max quality ${P.aa} samples` : 'raster, interactive')} · ${(R3_VIEWS.find(v => v[0] === curView()) || ['', ''])[1]}${P.burn ? ' · burn-in' : ''}${logoOn() ? ' · logo' : ''}`);
+    ui.open(`${pbName()} · frames ${lkFno(1)}–${lkFno(lkAllN(P))} at ${fps()} fps · ${W} × ${H} · ${pt ? `path trace, ${q.spp} samples, ${q.bounces} bounces per frame` : (+P.aa > 1 ? `raster, Max quality ${P.aa} samples` : 'raster, interactive')} · ${(R3_VIEWS.find(v => v[0] === curView()) || ['', ''])[1]}${P.burn ? ' · burn-in' : ''}${logoOn() ? ' · logo' : ''}`);
     const keep = { frame: L.frame, free: L.free };
     const out = document.createElement('canvas'); out.width = W; out.height = H; const c2 = out.getContext('2d');
     let enc = null, done = 0, cancelled = false; const t0 = performance.now();
@@ -1204,7 +1207,7 @@ export function createLookdev(ctx) {
       renderer.setPixelRatio(1); renderer.setSize(W, H, false);
       L.free = false;
       if (pt) { tr.renderDelay = 0; tr.dynamicLowRes = false; tr.minSamples = 1; tr.bounces = q.bounces; tr.reset(); }
-      for (let f = 1; f <= LK_N; f++) {
+      for (let f = 1; f <= lkAllN(P); f++) {
         if (pb.cancel) { cancelled = true; break; }
         if (encErr) throw encErr;
         L.frame = f; env(); rigCam();  refsPlace();
@@ -1213,8 +1216,8 @@ export function createLookdev(ctx) {
         enc.encode(fr, { keyFrame: (f - 1) % Math.max(1, Math.round(F)) === 0 }); fr.close(); done = f;
         while (enc.encodeQueueSize > 4) await new Promise(r => setTimeout(r, 5));
         if (encErr) throw encErr;
-        const per = (performance.now() - t0) / 1000 / f, left = per * (LK_N - f);
-        ui.progress(f / LK_N, `Frame ${lkFno(f)} (${f} / ${LK_N}) · ${per.toFixed(2)} s per frame · ${left >= 90 ? Math.round(left / 60) + ' min' : Math.round(left) + ' s'} left`);
+        const per = (performance.now() - t0) / 1000 / f, left = per * (lkAllN(P) - f);
+        ui.progress(f / lkAllN(P), `Frame ${lkFno(f)} (${f} / ${lkAllN(P)}) · ${per.toFixed(2)} s per frame · ${left >= 90 ? Math.round(left / 60) + ' min' : Math.round(left) + ' s'} left`);
         if (!pt && f % 4 === 0) await new Promise(r => setTimeout(r, 0));
       }
       if (!done) throw new Error('cancelled');
@@ -1222,7 +1225,7 @@ export function createLookdev(ctx) {
       muxer.finalize();
       const blob = new Blob([muxer.target.buffer], { type: 'video/mp4' });
       pb.url = URL.createObjectURL(blob); pb.blob = blob;
-      const info = `${pbName()} · ${cancelled ? `cancelled: frames ${lkFno(1)}–${lkFno(done)} (${done} of ${LK_N})` : `${LK_N} frames`} · ${(blob.size / 1048576).toFixed(1)} MB · ${mux === 'vp9' ? 'VP9 (no usable H.264 here)' : 'H.264'} · ${((performance.now() - t0) / 1000).toFixed(0)} s`;
+      const info = `${pbName()} · ${cancelled ? `cancelled: frames ${lkFno(1)}–${lkFno(done)} (${done} of ${lkAllN(P)})` : `${lkAllN(P)} frames`} · ${(blob.size / 1048576).toFixed(1)} MB · ${mux === 'vp9' ? 'VP9 (no usable H.264 here)' : 'H.264'} · ${((performance.now() - t0) / 1000).toFixed(0)} s`;
       ui.done(pb.url, info);
       if (!cancelled) ui.done(pb.url, `${info} · ${await saveBlob(blob, pbName())}`);
     } catch (e) {

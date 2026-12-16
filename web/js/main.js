@@ -11,7 +11,7 @@ import { createLookdev, LK_DEF, LK_RESET, LK_HDRIS, LK_FILMS, LK_FIELDS, LK_STAG
 import { enhanceNumbers, fpsMenu } from './numbers.js';
 import { logo, logoSet, logoReset, logoFactory, logoSave, onLogo, logoIsDefault } from './logo.js';
 
-export const VERSION = '0.6.4';
+export const VERSION = '0.6.5';
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 const fmtBytes = (b) => b > 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b > 1e6 ? (b / 1e6).toFixed(1) + ' MB' : (b / 1e3).toFixed(0) + ' KB';
@@ -578,6 +578,7 @@ function buildPanel() {
       <div class="row" id="bgc-row"><label for="bgc">Background color</label><input id="bgc" type="color"></div>
       <div class="row"><label for="blur" title="Blur of the environment behind the model (Raster)">Blur</label>${num('blur', 0.05, 0, 1)}</div>
       <div class="row"><label for="ev">Exposure</label>${num('ev', 0.1, -10, 10, 'EV')}</div>
+      <div class="row" title="Gamma of the Viewer, on what goes to the screen (1: none)"><label for="gm">Gamma</label>${num('gm', 0.01, 0.2, 3)}</div>
       <p class="note">Raster lights in ACEScg and Path trace in linear Rec.709; the Viewer takes it to the screen. HDRIs: <a href="https://polyhaven.com/hdris" target="_blank" rel="noopener">Poly Haven</a> (CC0). The app has them small for the light; the first time you pick one it downloads the 4K original for the background and keeps it (gear menu: 4K HDRIs).</p>
       ${resetBtn('env')}`),
     sec('lights', 'Lights', `
@@ -675,6 +676,7 @@ function syncUI() {
   $('bgc-row').hidden = P.bgMode !== 'color';
   document.querySelectorAll('#fields input').forEach(i => { i.checked = !!P.fields[i.dataset.k]; });
   $('e-raster').classList.toggle('on', P.engine === 'raster'); $('e-pt').classList.toggle('on', P.engine === 'pt');
+  setVal('gm-r', P.gamma); $('gm-n').textContent = (+P.gamma || 1).toFixed(2); setVal('gm', P.gamma);
   setVal('ev-r', P.ev); $('ev-n').textContent = (P.ev >= 0 ? '+' : '') + (+P.ev).toFixed(1);
   $('pt-st').textContent = P.engine === 'pt' ? 'on' : 'off';
   document.body.classList.toggle('lookdev', !!P.lookdev);
@@ -884,6 +886,10 @@ function bindUI() {
   // Exposure: el slider (doble click: 0)
   $('ev-r').addEventListener('input', () => { P.ev = +$('ev-r').value; $('ev-n').textContent = (P.ev >= 0 ? '+' : '') + P.ev.toFixed(1); setVal('ev', P.ev); savePrefs(); ld.dirty(); });
   $('ev-r').addEventListener('dblclick', () => { P.ev = 0; changed('view'); });
+  // el gamma del Viewer
+  $('gm-r').addEventListener('input', () => { P.gamma = +$('gm-r').value; $('gm-n').textContent = P.gamma.toFixed(2); setVal('gm', P.gamma); savePrefs(); ld.dirty(); ld.pxUI?.(); });
+  $('gm-r').addEventListener('dblclick', () => { P.gamma = 1; changed('view'); });
+  $('gm').addEventListener('change', () => { const v = +$('gm').value; P.gamma = Number.isFinite(v) && v > 0 ? Math.min(3, Math.max(0.2, v)) : 1; changed('view'); });
   $('viewxf').innerHTML = R3_VIEWS.map(([v, n]) => `<option value="${v}">${n}</option>`).join('');
   $('hdri-q').innerHTML = `<option value="" disabled>${'—'}</option>` + LK_HDRIS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('') + '<option value="user" disabled>Your HDRI</option><option disabled>──────────</option><option value="phys">Physical sky</option>';
   $('nav').innerHTML = PROFILES.map(p => `<option value="${p}">${PROFILE_NAMES[p]}</option>`).join('');

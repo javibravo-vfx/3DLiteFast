@@ -48,7 +48,7 @@ export const LK_FIELDS = [['project', 'Project'], ['asset', 'Asset'], ['tag', 'S
   ['view', 'Viewer'], ['engine', 'Engine'], ['frame', 'Frame'], ['pass', 'Pass'], ['date', 'Date'], ['artist', 'Artist']];
 export const LK_DEF = {
   env: 'hdri', hdri: 'studio', cs: 'lin', int: 1, rot: 0, ev: 0, bgMode: 'gradient', bg: '#3a3a3a', blur: 0, view: 'aces709',
-  fps: 24, film: 36, start: 1001, tgtX: 0, tgtY: 0, ttStart: 0, ttSpeed: 3, ttLightSpeed: 3, tag: 'LOOKDEV', aa: 16, lmode: 'hl', lspace: 'local', logo: true, hq: true,
+  fps: 24, film: 36, start: 1001, gamma: 1, tgtX: 0, tgtY: 0, ttStart: 0, ttSpeed: 3, ttLightSpeed: 3, tag: 'LOOKDEV', aa: 16, lmode: 'hl', lspace: 'local', logo: true, hq: true,
   skyCol: '#bfd4ff', gndCol: '#4a4238', skyInt: 1, sunAz: 135, sunEl: 40, skyT: 3, skyAlb: 0.1, sunInt: 2.4, lights: [], pxSpace: 'acescg',
   up: 'auto', yaw: 0, units: 'auto', ground: true, offX: 0, offY: 0, offZ: 0,
   chrome: true, grey: true, chart: true, shadow: true, refsOn: true, dir: 'ccw', lens: 50, elev: 10, fill: 0.8, engine: 'raster', spp: 512, bounces: 6, dn: true,
@@ -57,7 +57,7 @@ export const LK_DEF = {
 };
 export const LK_RESET = {
   model: ['up', 'yaw', 'units', 'ground', 'offX', 'offY', 'offZ'],
-  env: ['env', 'cs', 'int', 'rot', 'bgMode', 'bg', 'blur', 'skyCol', 'gndCol', 'skyInt', 'sunAz', 'sunEl', 'skyT', 'skyAlb', 'sunInt'],
+  env: ['env', 'cs', 'int', 'rot', 'bgMode', 'bg', 'blur', 'gamma', 'skyCol', 'gndCol', 'skyInt', 'sunAz', 'sunEl', 'skyT', 'skyAlb', 'sunInt'],
   lights: ['lights'],
   turn: ['dir', 'ttSpeed', 'ttLightSpeed', 'lens', 'film', 'elev', 'fill', 'tgtX', 'tgtY', 'ttStart'],
   refs: ['chrome', 'grey', 'chart', 'shadow'],
@@ -92,9 +92,9 @@ export function createLookdev(ctx) {
   // ---------- color: Raster en ACEScg, Path trace en lineal Rec.709; el Viewer a la pantalla ----------
   // Fondo "gradient": donde no hay nada (alfa 0) va el degradé del visor, ya en pantalla
   const VIEW_SHADER = {
-    uniforms: { tSrc: { value: null }, view: { value: 0 }, exposure: { value: 1 }, norm: { value: 1 }, in709: { value: 0 }, grad: { value: 0 } },
+    uniforms: { tSrc: { value: null }, view: { value: 0 }, exposure: { value: 1 }, gamma: { value: 1 }, norm: { value: 1 }, in709: { value: 0 }, grad: { value: 0 } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform sampler2D tSrc; uniform int view; uniform float exposure, norm, in709, grad; varying vec2 vUv;
+    fragmentShader: `uniform sampler2D tSrc; uniform int view; uniform float exposure, gamma, norm, in709, grad; varying vec2 vUv;
       ${R3_VIEW_GLSL}
       ${R3_TO_AP1_GLSL}
       vec3 gradient(vec2 uv) {
@@ -107,6 +107,7 @@ export function createLookdev(ctx) {
         if (in709 > 0.5) { if (a > 1e-4) c /= a; c = R3_TO_AP1 * c; }
         else if (grad > 0.5 && a > 1e-4) c /= a; // el raster con fondo transparente: premultiplicado por MSAA en los bordes
         vec3 o = r3ViewEnc(r3ViewLin(max(c, 0.0) * exposure, view), view);
+        if (abs(gamma - 1.0) > 1e-4) o = pow(max(o, 0.0), vec3(1.0 / gamma)); // el gamma del Viewer, como en Nuke: sobre lo que va a la pantalla
         if (grad > 0.5) o = mix(gradient(vUv), o, clamp(a, 0.0, 1.0));
         gl_FragColor = vec4(o, 1.0);
       }`,
@@ -126,7 +127,7 @@ export function createLookdev(ctx) {
   function view(tex, in709, scale = 1) {
     if (!L.qView) { L.qView = new FullScreenQuad(new THREE.ShaderMaterial(VIEW_SHADER)); L.qView.material.depthTest = false; }
     const u = L.qView.material.uniforms;
-    u.tSrc.value = tex; u.view.value = r3ViewIndex(curView()); u.exposure.value = r3ExpGain(P.ev); u.norm.value = scale; u.in709.value = in709 ? 1 : 0;
+    u.tSrc.value = tex; u.view.value = r3ViewIndex(curView()); u.exposure.value = r3ExpGain(P.ev); u.gamma.value = Math.max(0.05, +P.gamma || 1); u.norm.value = scale; u.in709.value = in709 ? 1 : 0;
     u.grad.value = gradOn() ? 1 : 0;
     renderer.setRenderTarget(null); L.qView.render(renderer);
   }
@@ -1061,6 +1062,7 @@ export function createLookdev(ctx) {
     if (F.hdri) r1.push([P.env === 'hdri' ? 'HDRI' : 'Sky', P.env === 'hdri' ? L.hdriName : L.envName]);
     if (F.rot) r1.push(['Rot', `${Math.round(P.rot)}°`]);
     if (F.ev) r1.push(['EV', (P.ev >= 0 ? '+' : '') + (+P.ev).toFixed(1)]);
+    if (F.ev && Math.abs((+P.gamma || 1) - 1) > 1e-3) r1.push(['Gamma', (+P.gamma).toFixed(2)]);
     if (F.lens) r1.push(['Lens', `${P.lens} mm`]);
     if (F.film) r1.push(['Film', `${+P.film} mm`]);
     if (F.view) r1.push(['View', (R3_VIEWS.find(v => v[0] === curView()) || ['', ''])[1].replace(' (no tone map)', '')]);

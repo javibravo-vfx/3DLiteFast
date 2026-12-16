@@ -48,7 +48,7 @@ export const LK_FIELDS = [['project', 'Project'], ['asset', 'Asset'], ['tag', 'S
   ['view', 'Viewer'], ['engine', 'Engine'], ['frame', 'Frame'], ['pass', 'Pass'], ['date', 'Date'], ['artist', 'Artist']];
 export const LK_DEF = {
   env: 'hdri', hdri: 'studio', cs: 'lin', int: 1, rot: 0, ev: 0, bgMode: 'gradient', bg: '#3a3a3a', blur: 0, view: 'aces709',
-  fps: 24, film: 36, start: 1001, tgtX: 0, tgtY: 0, ttSpeed: 3, ttLightSpeed: 3, tag: 'LOOKDEV', aa: 16, lmode: 'hl', lspace: 'local', logo: true, hq: true,
+  fps: 24, film: 36, start: 1001, tgtX: 0, tgtY: 0, ttStart: 0, ttSpeed: 3, ttLightSpeed: 3, tag: 'LOOKDEV', aa: 16, lmode: 'hl', lspace: 'local', logo: true, hq: true,
   skyCol: '#bfd4ff', gndCol: '#4a4238', skyInt: 1, sunAz: 135, sunEl: 40, skyT: 3, skyAlb: 0.1, sunInt: 2.4, lights: [], pxSpace: 'acescg',
   up: 'auto', yaw: 0, units: 'auto', ground: true, offX: 0, offY: 0, offZ: 0,
   chrome: true, grey: true, chart: true, shadow: true, refsOn: true, dir: 'ccw', lens: 50, elev: 10, fill: 0.8, engine: 'raster', spp: 512, bounces: 6, dn: true,
@@ -59,7 +59,7 @@ export const LK_RESET = {
   model: ['up', 'yaw', 'units', 'ground', 'offX', 'offY', 'offZ'],
   env: ['env', 'cs', 'int', 'rot', 'bgMode', 'bg', 'blur', 'skyCol', 'gndCol', 'skyInt', 'sunAz', 'sunEl', 'skyT', 'skyAlb', 'sunInt'],
   lights: ['lights'],
-  turn: ['dir', 'ttSpeed', 'ttLightSpeed', 'lens', 'film', 'elev', 'fill', 'tgtX', 'tgtY'],
+  turn: ['dir', 'ttSpeed', 'ttLightSpeed', 'lens', 'film', 'elev', 'fill', 'tgtX', 'tgtY', 'ttStart'],
   refs: ['chrome', 'grey', 'chart', 'shadow'],
   pt: ['spp', 'bounces', 'dn'],
   burn: ['burn', 'fields', 'text', 'font', 'align', 'talign', 'bars'],
@@ -277,7 +277,8 @@ export function createLookdev(ctx) {
   function angles(f = L.frame) {
     if (!look()) return { orbit: 0, light: 0 };
     const s = P.dir === 'cw' ? -1 : 1;
-    const orbit = f <= lkObjN(P) ? s * 360 * (f - 1) / lkObjN(P) : 0;
+    // el ángulo de arranque: donde queda la cámara (con la luz y el entorno) cuando el modelo está quieto
+    const orbit = (+P.ttStart || 0) + (f <= lkObjN(P) ? s * 360 * (f - 1) / lkObjN(P) : 0);
     const light = f > lkObjN(P) ? s * 360 * (f - 1 - lkObjN(P)) / lkLightN(P) : 0;
     return { orbit, light: orbit + light };
   }

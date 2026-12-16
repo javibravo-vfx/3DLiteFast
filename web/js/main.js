@@ -11,7 +11,7 @@ import { createLookdev, LK_DEF, LK_RESET, LK_HDRIS, LK_FILMS, LK_FIELDS, LK_STAG
 import { enhanceNumbers, fpsMenu } from './numbers.js';
 import { logo, logoSet, logoReset, logoFactory, logoSave, onLogo, logoIsDefault } from './logo.js';
 
-export const VERSION = '0.6.2';
+export const VERSION = '0.6.3';
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 const fmtBytes = (b) => b > 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b > 1e6 ? (b / 1e6).toFixed(1) + ' MB' : (b / 1e3).toFixed(0) + ' KB';
@@ -619,6 +619,7 @@ function buildPanel() {
       <div class="row"><label for="film">Film width</label>${num('film', 0.01, 4, 80, 'mm')}</div>
       <div class="row"><label for="elev">Camera height</label>${num('elev', 0.5, -30, 80, '°')}</div>
       <div class="row"><label for="fill">Zoom</label>${num('fill', 0.01, 0.3, 2)}</div>
+      <div class="row" title="Where the camera (with the light and the environment) is when the model stands still, frame 1 of the turntable"><label for="tts0">Start angle</label>${num('tts0', 1, -360, 360, '°')}</div>
       <div class="row" title="Where the camera looks: up (+) or down (−) from the centre of the model, in meters"><label for="tgty">Target up / down</label>${num('tgty', 0.01, -1000, 1000, 'm')}</div>
       <div class="row" title="Where the camera looks: right (+) or left (−) of the centre of the model, as the camera sees it, in meters"><label for="tgtx">Target left / right</label>${num('tgtx', 0.01, -1000, 1000, 'm')}</div>
       ${resetBtn('turn')}`, 'lk-only'),
@@ -662,7 +663,7 @@ function buildPanel() {
 function setVal(id, v) { const e = $(id); if (!e || document.activeElement === e || e.parentNode?.classList?.contains('scrubbing')) return; if (e.type === 'checkbox') e.checked = !!v; else e.value = v; }
 function syncUI() {
   for (const [id, k] of [['int', 'int'], ['skyint', 'skyInt'], ['sunaz', 'sunAz'], ['sunel', 'sunEl'], ['sunint', 'sunInt'], ['skyt', 'skyT'], ['skyalb', 'skyAlb'], ['rot', 'rot'], ['blur', 'blur'], ['ev', 'ev'],
-    ['spp', 'spp'], ['bounces', 'bounces'], ['lens', 'lens'], ['film', 'film'], ['elev', 'elev'], ['fill', 'fill'], ['v-lens', 'lens'], ['v-film', 'film'], ['v-tts', 'ttSpeed'], ['v-tgty', 'tgtY'], ['tgty', 'tgtY'], ['tgtx', 'tgtX'], ['tts', 'ttSpeed'], ['ttls', 'ttLightSpeed'], ['v-elev', 'elev'], ['v-fill', 'fill'],
+    ['spp', 'spp'], ['bounces', 'bounces'], ['lens', 'lens'], ['film', 'film'], ['elev', 'elev'], ['fill', 'fill'], ['v-lens', 'lens'], ['v-film', 'film'], ['v-tts', 'ttSpeed'], ['v-tgty', 'tgtY'], ['v-tts0', 'ttStart'], ['tts0', 'ttStart'], ['tgty', 'tgtY'], ['tgtx', 'tgtX'], ['tts', 'ttSpeed'], ['ttls', 'ttLightSpeed'], ['v-elev', 'elev'], ['v-fill', 'fill'],
     ['bars', 'bars'], ['start', 'start'], ['offx', 'offX'], ['offy', 'offY'], ['offz', 'offZ'], ['project', 'project'], ['artist', 'artist']]) setVal(id, P[k]);
   for (const [id, k] of [['up', 'up'], ['yaw', 'yaw'], ['units', 'units'], ['cs', 'cs'], ['bgmode', 'bgMode'], ['dir', 'dir'], ['text', 'text'], ['font', 'font'], ['align', 'align'], ['talign', 'talign'], ['pbsize', 'pbSize'], ['pbq', 'pbQ'], ['viewxf', 'view'], ['nav', 'profile']]) setVal(id, String(P[k]));
   for (const [id, k] of [['ground', 'ground'], ['shadow', 'shadow'], ['dn', 'dn'], ['chrome', 'chrome'], ['grey', 'grey'], ['chart', 'chart'], ['burn', 'burn'], ['logo-on', 'logo']]) setVal(id, P[k]);
@@ -744,6 +745,7 @@ function changed(kind) {
     updateInfo(); redraw();
   }
   else if (kind === 'cam') { ld.camApply(); ld.moved(); }
+  else if (kind === 'turnangle') { ld.camApply(); ld.lightsMoved(); ld.env(); ld.moved(); }
   // la velocidad cambia el largo del turntable: el cuadro queda en el mismo punto de la vuelta (o al final)
   else if (kind === 'turn') { const f = Math.min(ld.L.frame, lkAllN(P)); ld.L.frame = 0; ld.setFrame(f); turnUI(f); syncUI(); }
   else if (kind === 'refs') { ld.refsPlace(); ld.shadowVis(); ld.dirty(); }
@@ -759,6 +761,7 @@ function bindPanel() {
   for (const id of ['v-tts', 'tts']) bindNum(id, 'ttSpeed', 'turn', 0.1, 90);
   for (const id of ['v-tgty', 'tgty']) bindNum(id, 'tgtY', 'cam', -1000, 1000);
   bindNum('tgtx', 'tgtX', 'cam', -1000, 1000);
+  for (const id of ['v-tts0', 'tts0']) bindNum(id, 'ttStart', 'turnangle', -360, 360);
   bindNum('ttls', 'ttLightSpeed', 'turn', 0.1, 90);
   for (const p of ['', 'v-']) { bindNum(p + 'lens', 'lens', 'cam', 4, 600); bindNum(p + 'film', 'film', 'cam', 4, 80); bindNum(p + 'elev', 'elev', 'cam', -30, 80); bindNum(p + 'fill', 'fill', 'cam', 0.3, 2); }
   bindNum('bars', 'bars', 'burn', 0, 1);

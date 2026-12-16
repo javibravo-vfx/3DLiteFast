@@ -120,6 +120,8 @@
         <span class="vsep"></span>
         <label class="camh" title="Target of the camera, up or down from the centre of the model, in meters (left and right in the panel, Turntable &amp; camera)">TARGET <input id="v-tgty" class="mini" type="number" step="0.01" min="-1000" max="1000" data-unit="m"></label>
         <span class="vsep"></span>
+        <label class="camh" title="Start angle: where the camera (with the light and the environment) is when the model stands still, frame 1 of the turntable, as if the model were turned">ANGLE <input id="v-tts0" class="mini" type="number" step="1" min="-360" max="360" data-unit="°"></label>
+        <span class="vsep"></span>
         <label class="camh" title="Speed of the camera around the model, in degrees per frame: 3 is a turn in 120 frames, 1.5 in 240. The light turn has its own speed in the panel">SPEED <input id="v-tts" class="mini" type="number" step="0.1" min="0.1" max="90" data-unit="°/fr"></label>
         <span class="muted ttn" id="v-ttn"></span>
       </div>

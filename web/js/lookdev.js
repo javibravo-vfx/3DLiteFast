@@ -584,7 +584,7 @@ export function createLookdev(ctx) {
   // ---------- cámara: el rig del turntable o la libre (OrbitRig del visor) ----------
   function rigCam(f = L.frame, c = cam) {
     const a = angles(f), vf = vfov() * Math.PI / 180, hf = 2 * Math.atan(Math.tan(vf / 2) * LK_ASPECT);
-    const d = L.r / Math.tan(Math.min(vf, hf) / 2) / Math.max(0.3, P.fill);
+    const d = L.r / Math.tan(Math.min(vf, hf) / 2) / Math.max(0.1, P.fill);
     const e = P.elev * Math.PI / 180, th = a.orbit * Math.PI / 180;
     c.fov = vfov(); c.aspect = LK_ASPECT; c.near = Math.max(d / 500, 0.001); c.far = d * 200;
     // el target: el centro del modelo, más arriba / abajo (tgtY) y a izquierda / derecha de la cámara (tgtX), en metros
@@ -612,6 +612,24 @@ export function createLookdev(ctx) {
     rig.center = [L.c.x, L.c.y, L.c.z]; rig.radius = L.r; rig.distance = d;
     rig.pitch = Math.asin(Math.max(-1, Math.min(1, off.y / d))); rig.yaw = Math.atan2(off.x, off.z);
     ctx.onFree?.(true); status();
+  }
+  // la cámara movida a mano pasa a ser la del turntable (la vista master): de ella salen el ángulo de arranque, la altura,
+  // el zoom y el target; el lente queda
+  function useView() {
+    if (!look() || !L.free || !M()) return false;
+    const r1 = (v, n = 1) => Math.round(v * 10 ** n) / 10 ** n;
+    const vf = vfov() * Math.PI / 180, hf = 2 * Math.atan(Math.tan(vf / 2) * LK_ASPECT);
+    const prog = angles().orbit - (+P.ttStart || 0), th = rig.yaw;
+    P.ttStart = r1((((th * 180 / Math.PI - prog) % 360) + 540) % 360 - 180);
+    P.elev = r1(Math.max(-30, Math.min(80, rig.pitch * 180 / Math.PI)));
+    P.fill = r1(Math.max(0.1, Math.min(10, L.r / Math.tan(Math.min(vf, hf) / 2) / Math.max(1e-6, rig.distance))), 3);
+    const dx = rig.center[0] - L.c.x, dy = rig.center[1] - L.c.y, dz = rig.center[2] - L.c.z;
+    P.tgtY = r1(dy, 3); P.tgtX = r1(dx * Math.cos(th) - dz * Math.sin(th), 3);
+    L.free = false; ctx.onFree?.(false); ctx.save();
+    camApply(); env(); lightsUpdate(); refsPlace();
+    if (P.engine === 'pt' && L.ptBuilt) ptMoved(true); else dirty();
+    status();
+    return true;
   }
   function back() {
     if (!L.free) return;
@@ -1300,7 +1318,7 @@ export function createLookdev(ctx) {
 
   return {
     L, draw, dirty, fit, place, envBuild, env, loadHdri, loadUserHdri, lightsBuild, lightsMoved, lightAdd, shadowVis, refsPlace, refs,
-    camApply, goFree, back, moved, setFrame, play, engine, gpuClear, ptRebuild, materialsChanged, tool, toolDown, toolMove, toolUp, pxLeave, pxUI,
+    camApply, goFree, back, useView, moved, setFrame, play, engine, gpuClear, ptRebuild, materialsChanged, tool, toolDown, toolMove, toolUp, pxLeave, pxUI,
     escape, overlay, playblast, pbSaveAgain, still, snapshot, clear, status, angles, fno: lkFno, pbWH, cancelPb: () => { pb.cancel = true; },
     hdriName: () => L.hdriName, envName: () => L.envName, isFree: () => L.free, frame: () => L.frame, playing: () => L.playing, ptState: () => ({ built: L.ptBuilt, stale: L.ptStale, tracer: !!L.tracer }),
   };

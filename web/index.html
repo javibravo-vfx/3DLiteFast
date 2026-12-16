@@ -111,12 +111,13 @@
       </div>
       <div class="vrow tt-only">
         <button id="back" class="btn primary sm" hidden title="The view was moved: this is a free camera. Back to the turntable camera (F)">◉ Back to camera</button>
+        <button id="useview" class="btn sm" hidden title="Use this view for the turntable: the camera you moved becomes the master view (start angle, height, zoom and target; the lens stays) · Shift+F">◎ Use this view</button>
         <label class="camh" title="Lens of the turntable camera, on the film back of FILM; 16:9">LENS <input id="v-lens" class="mini" type="number" step="1" min="4" max="600" data-unit="mm"></label>
         <label class="camh" title="Width of the film back (sensor), in mm">FILM <input id="v-film" class="mini" type="number" step="0.1" min="4" max="80" data-unit="mm"></label>
         <span class="vsep"></span>
         <label class="camh" title="Height of the camera: its angle above the centre of the model">HEIGHT <input id="v-elev" class="mini" type="number" step="0.5" min="-30" max="80" data-unit="°"></label>
         <span class="vsep"></span>
-        <label class="camh" title="Zoom: how much of the frame the model takes; 1 fills it, 2 is twice as close">ZOOM <input id="v-fill" class="mini" type="number" step="0.01" min="0.3" max="2"></label>
+        <label class="camh" title="Zoom: how much of the frame the model takes; 1 fills it, 2 is twice as close">ZOOM <input id="v-fill" class="mini" type="number" step="0.01" min="0.1" max="10"></label>
         <span class="vsep"></span>
         <label class="camh" title="Target of the camera, up or down from the centre of the model, in meters (left and right in the panel, Turntable &amp; camera)">TARGET <input id="v-tgty" class="mini" type="number" step="0.01" min="-1000" max="1000" data-unit="m"></label>
         <span class="vsep"></span>

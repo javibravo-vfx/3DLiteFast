@@ -11,7 +11,7 @@ import { createLookdev, LK_DEF, LK_RESET, LK_HDRIS, LK_FILMS, LK_FIELDS, LK_STAG
 import { enhanceNumbers, fpsMenu } from './numbers.js';
 import { logo, logoSet, logoReset, logoFactory, logoSave, onLogo, logoIsDefault } from './logo.js';
 
-export const VERSION = '0.6.3';
+export const VERSION = '0.6.4';
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 const fmtBytes = (b) => b > 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b > 1e6 ? (b / 1e6).toFixed(1) + ' MB' : (b / 1e3).toFixed(0) + ' KB';
@@ -474,7 +474,7 @@ const ld = createLookdev({
   model: () => M, isLookdev: () => P.lookdev, viewOverride: () => null,
   redraw, animating, helpers: () => [grid, selBox].filter(Boolean), busy: (t) => busy(t || ''),
   onStatus: (t) => { $('lk-st').textContent = t; statusLine = t; },
-  onFrame: (f) => turnUI(f), onFree: (free) => { $('back').hidden = !free; frameEl.classList.toggle('free', !!free); hint(); },
+  onFrame: (f) => turnUI(f), onFree: (free) => { $('back').hidden = !free; $('useview').hidden = !free; frameEl.classList.toggle('free', !!free); hint(); },
   onLights: () => lightsUI(), onPlay: (p) => { $('p-play').textContent = p ? '❚❚' : '▶'; $('p-play').classList.toggle('on', p); },
   onGpu: () => { const s = ld.ptState(); $('gpux').disabled = !s.tracer && !s.built; },
   onEnv: () => { $('env-st').textContent = ld.envName(); },
@@ -618,7 +618,7 @@ function buildPanel() {
       <div class="row"><label for="filmp">Film back</label><select id="filmp">${opt(LK_FILMS.map(([w, n]) => [String(w), n]))}<option value="custom">Custom</option></select></div>
       <div class="row"><label for="film">Film width</label>${num('film', 0.01, 4, 80, 'mm')}</div>
       <div class="row"><label for="elev">Camera height</label>${num('elev', 0.5, -30, 80, '°')}</div>
-      <div class="row"><label for="fill">Zoom</label>${num('fill', 0.01, 0.3, 2)}</div>
+      <div class="row"><label for="fill">Zoom</label>${num('fill', 0.01, 0.1, 10)}</div>
       <div class="row" title="Where the camera (with the light and the environment) is when the model stands still, frame 1 of the turntable"><label for="tts0">Start angle</label>${num('tts0', 1, -360, 360, '°')}</div>
       <div class="row" title="Where the camera looks: up (+) or down (−) from the centre of the model, in meters"><label for="tgty">Target up / down</label>${num('tgty', 0.01, -1000, 1000, 'm')}</div>
       <div class="row" title="Where the camera looks: right (+) or left (−) of the centre of the model, as the camera sees it, in meters"><label for="tgtx">Target left / right</label>${num('tgtx', 0.01, -1000, 1000, 'm')}</div>
@@ -763,7 +763,7 @@ function bindPanel() {
   bindNum('tgtx', 'tgtX', 'cam', -1000, 1000);
   for (const id of ['v-tts0', 'tts0']) bindNum(id, 'ttStart', 'turnangle', -360, 360);
   bindNum('ttls', 'ttLightSpeed', 'turn', 0.1, 90);
-  for (const p of ['', 'v-']) { bindNum(p + 'lens', 'lens', 'cam', 4, 600); bindNum(p + 'film', 'film', 'cam', 4, 80); bindNum(p + 'elev', 'elev', 'cam', -30, 80); bindNum(p + 'fill', 'fill', 'cam', 0.3, 2); }
+  for (const p of ['', 'v-']) { bindNum(p + 'lens', 'lens', 'cam', 4, 600); bindNum(p + 'film', 'film', 'cam', 4, 80); bindNum(p + 'elev', 'elev', 'cam', -30, 80); bindNum(p + 'fill', 'fill', 'cam', 0.1, 10); }
   bindNum('bars', 'bars', 'burn', 0, 1);
   for (const a of ['x', 'y', 'z']) bindNum('off' + a, 'off' + a.toUpperCase(), 'move', -1000, 1000);
   $('start').addEventListener('change', () => { const v = Math.round(+$('start').value); P.start = Number.isFinite(v) ? Math.max(0, Math.min(999999, v)) : LK_DEF.start; changed('burn'); });
@@ -854,7 +854,7 @@ async function loadUserHdri(file) {
 function setLookdev(on) {
   P.lookdev = !!on; savePrefs();
   if (!on) ld.play(false);
-  ld.L.free = false; $('back').hidden = true; frameEl.classList.remove('free');
+  ld.L.free = false; $('back').hidden = true; $('useview').hidden = true; frameEl.classList.remove('free');
   if (!on && M) frameAll();
   if (selected) selBox.visible = !on;
   syncUI(); applyGrid(); ld.env(); ld.refsPlace(); ld.fit(); hint();
@@ -922,6 +922,7 @@ function bindUI() {
     savePrefs(); toast(remember ? 'Settings are remembered: the app opens how you leave it' : 'Every time the app opens like the first time');
   };
   $('back').onclick = () => ld.back();
+  $('useview').onclick = () => { if (ld.useView()) { syncUI(); toast('This view is now the turntable camera'); } };
   // las pastillas: las mismas opciones que el panel
   // el fondo, sobre la vista: HDRI / sky, gradiente o un color
   $('bg-q').addEventListener('change', () => { P.bgMode = $('bg-q').value; changed('env'); });
@@ -999,6 +1000,7 @@ function bindUI() {
     if (e.altKey && k === 'h' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); showAllHidden(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'F11') { e.preventDefault(); toggleFullscreen(); return; }
+    if (k === 'f' && e.shiftKey) { if (P.lookdev && ld.isFree()) $('useview').click(); return; }
     if (k === 'f') { if (P.lookdev && ld.isFree()) ld.back(); else if (!P.lookdev) frameAll(); }
     else if (k === 'a' && !P.lookdev) { select(null); frameAll(); }
     else if (k >= '1' && k <= '5') { P.mode = ['lit', 'flat', 'clay', 'wire', 'uv'][+k - 1]; savePrefs(); applyMode(); }

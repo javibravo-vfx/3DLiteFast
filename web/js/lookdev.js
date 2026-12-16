@@ -48,7 +48,7 @@ export const LK_FIELDS = [['project', 'Project'], ['asset', 'Asset'], ['tag', 'S
   ['view', 'Viewer'], ['engine', 'Engine'], ['frame', 'Frame'], ['pass', 'Pass'], ['date', 'Date'], ['artist', 'Artist']];
 export const LK_DEF = {
   env: 'hdri', hdri: 'studio', cs: 'lin', int: 1, rot: 0, ev: 0, bgMode: 'gradient', bg: '#3a3a3a', blur: 0, view: 'aces709',
-  fps: 24, film: 36, start: 1001, ttSpeed: 3, ttLightSpeed: 3, tag: 'LOOKDEV', aa: 16, lmode: 'hl', lspace: 'local', logo: true, hq: true,
+  fps: 24, film: 36, start: 1001, tgtX: 0, tgtY: 0, ttSpeed: 3, ttLightSpeed: 3, tag: 'LOOKDEV', aa: 16, lmode: 'hl', lspace: 'local', logo: true, hq: true,
   skyCol: '#bfd4ff', gndCol: '#4a4238', skyInt: 1, sunAz: 135, sunEl: 40, skyT: 3, skyAlb: 0.1, sunInt: 2.4, lights: [], pxSpace: 'acescg',
   up: 'auto', yaw: 0, units: 'auto', ground: true, offX: 0, offY: 0, offZ: 0,
   chrome: true, grey: true, chart: true, shadow: true, refsOn: true, dir: 'ccw', lens: 50, elev: 10, fill: 0.8, engine: 'raster', spp: 512, bounces: 6, dn: true,
@@ -59,7 +59,7 @@ export const LK_RESET = {
   model: ['up', 'yaw', 'units', 'ground', 'offX', 'offY', 'offZ'],
   env: ['env', 'cs', 'int', 'rot', 'bgMode', 'bg', 'blur', 'skyCol', 'gndCol', 'skyInt', 'sunAz', 'sunEl', 'skyT', 'skyAlb', 'sunInt'],
   lights: ['lights'],
-  turn: ['dir', 'ttSpeed', 'ttLightSpeed', 'lens', 'film', 'elev', 'fill'],
+  turn: ['dir', 'ttSpeed', 'ttLightSpeed', 'lens', 'film', 'elev', 'fill', 'tgtX', 'tgtY'],
   refs: ['chrome', 'grey', 'chart', 'shadow'],
   pt: ['spp', 'bounces', 'dn'],
   burn: ['burn', 'fields', 'text', 'font', 'align', 'talign', 'bars'],
@@ -586,8 +586,11 @@ export function createLookdev(ctx) {
     const d = L.r / Math.tan(Math.min(vf, hf) / 2) / Math.max(0.3, P.fill);
     const e = P.elev * Math.PI / 180, th = a.orbit * Math.PI / 180;
     c.fov = vfov(); c.aspect = LK_ASPECT; c.near = Math.max(d / 500, 0.001); c.far = d * 200;
-    c.position.set(L.c.x + d * Math.cos(e) * Math.sin(th), L.c.y + d * Math.sin(e), L.c.z + d * Math.cos(e) * Math.cos(th));
-    c.up.set(0, 1, 0); c.lookAt(L.c); c.updateProjectionMatrix(); c.updateMatrixWorld(true);
+    // el target: el centro del modelo, más arriba / abajo (tgtY) y a izquierda / derecha de la cámara (tgtX), en metros
+    const rx = Math.cos(th), rz = -Math.sin(th), tx = +P.tgtX || 0, ty = +P.tgtY || 0;
+    const t = new THREE.Vector3(L.c.x + rx * tx, L.c.y + ty, L.c.z + rz * tx);
+    c.position.set(t.x + d * Math.cos(e) * Math.sin(th), t.y + d * Math.sin(e), t.z + d * Math.cos(e) * Math.cos(th));
+    c.up.set(0, 1, 0); c.lookAt(t); c.updateProjectionMatrix(); c.updateMatrixWorld(true);
     return d;
   }
   // la cámara de este cuadro: el turntable en Lookdev (si no se movió), si no la libre del visor

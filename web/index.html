@@ -107,7 +107,7 @@
         <label class="vpchip evc" title="Exposure, in stops (EV), before the Viewer: both engines. Double-click the slider to reset">Exposure <input id="ev-r" type="range" min="-6" max="6" step="0.1" value="0"><b id="ev-n">+0.0</b></label>
         <label class="vpchip evc" id="tod" hidden title="Time of day of the Physical sky: the sun rises, crosses and sets (Environment, in the panel, has its direction and height). Double-click: 14:00">Time <input id="tod-r" type="range" min="5" max="21" step="0.25" value="14"><b id="tod-n">14:00</b></label>
         <label class="vpchip evc" id="texev" hidden title="Photogrammetry: exposure of all the textures together, in stops (the background stays). Double-click: 0">Textures <input id="tex-r" type="range" min="-4" max="4" step="0.1" value="0"><b id="tex-n">+0.0</b></label>
-        <button class="vpchip" id="c-reset" title="Reset everything: the whole app back to how it opens the first time (HDRI, options, lights, turntable, burn-in, logo), the model stays. Two clicks"><svg viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 3.5v3.7h3.7"/></svg>Reset</button>
+        <button class="vpchip" id="c-reset" title="Reset everything: the whole app back to how it opens the first time (HDRI, options, lights, turntable, burn-in, logo), the model stays. It asks first"><svg viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 3.5v3.7h3.7"/></svg>Reset</button>
       </div>
       <div class="vrow tt-only">
         <button id="back" class="btn primary sm" hidden title="The view was moved: this is a free camera. Back to the turntable camera (F)">◉ Back to camera</button>
@@ -117,6 +117,8 @@
         <label class="camh" title="Height of the camera: its angle above the centre of the model">HEIGHT <input id="v-elev" class="mini" type="number" step="0.5" min="-30" max="80" data-unit="°"></label>
         <span class="vsep"></span>
         <label class="camh" title="Zoom: how much of the frame the model takes; 1 fills it, 2 is twice as close">ZOOM <input id="v-fill" class="mini" type="number" step="0.01" min="0.3" max="2"></label>
+        <span class="vsep"></span>
+        <label class="camh" title="Target of the camera, up or down from the centre of the model, in meters (left and right in the panel, Turntable &amp; camera)">TARGET <input id="v-tgty" class="mini" type="number" step="0.01" min="-1000" max="1000" data-unit="m"></label>
         <span class="vsep"></span>
         <label class="camh" title="Speed of the camera around the model, in degrees per frame: 3 is a turn in 120 frames, 1.5 in 240. The light turn has its own speed in the panel">SPEED <input id="v-tts" class="mini" type="number" step="0.1" min="0.1" max="90" data-unit="°/fr"></label>
         <span class="muted ttn" id="v-ttn"></span>
@@ -185,6 +187,13 @@
   <button id="p-pb" class="btn primary" title="Render the turntable to an MP4, with the burn-in">Playblast</button>
 </footer>
 
+<div id="resetdlg" class="modal" hidden>
+  <div class="modal-card warn" role="alertdialog" aria-labelledby="reset-t" aria-describedby="reset-d">
+    <b id="reset-t"><span class="warn-i">⚠</span> Reset everything?</b>
+    <p class="note" id="reset-d">The whole app goes back to how it opens the first time: HDRI, environment, lights, turntable and camera, burn-in, logo, Photogrammetry and hidden objects. The open model stays. This can't be undone.</p>
+    <div class="modal-btns"><button class="btn" id="reset-no">Cancel</button><button class="btn danger" id="reset-yes">Reset everything</button></div>
+  </div>
+</div>
 <div id="pbdlg" class="modal" hidden>
   <div class="modal-card">
     <b>Turntable playblast</b>

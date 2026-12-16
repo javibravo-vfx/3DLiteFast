@@ -236,6 +236,10 @@ body:not(.lookdev) .sec.lk-only { display: none; }
 .pbbar { height: 6px; border-radius: 3px; background: var(--btn); overflow: hidden; } .pbbar > i { display: block; height: 100%; width: 0; background: var(--accent-hi); }
 #pb-video { width: 100%; max-height: 40vh; background: #000; border-radius: 6px; }
 .modal-btns { display: flex; justify-content: flex-end; gap: 6px; }
+.modal-card.warn { width: min(440px, 92vw); border-color: #8a5a1c; }
+.warn-i { color: #ffb24a; margin-right: 4px; }
+.btn.danger { background: #8f2f22; border-color: #b8432f; color: #fff; }
+.btn.danger:hover { background: #a83826; }
 ::-webkit-scrollbar { width: 9px; height: 9px; } ::-webkit-scrollbar-thumb { background: #414141; border-radius: 5px; } ::-webkit-scrollbar-track { background: transparent; }
 
 /* la barra de la vista: desplegables, segmentos y el slider de Exposure como el Lookdev de 3D Camera Pin */

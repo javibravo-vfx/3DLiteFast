@@ -44,3 +44,11 @@ Supports USD, USDA, USDC, USDZ, ABC, OBJ, FBX, GLB, glTF, PLY, STL, ZIP and EXR/
 [User guide & shortcuts](docs/USER-GUIDE.md) · [Release notes](https://github.com/javibravo-vfx/3DLiteFast/releases) · [Third-party licenses](web/THIRD_PARTY_LICENSES.md)
 
 Created by **Javi Bravo**.
+
+---
+
+<p align="center">If this gets you into your models faster and you'd like to support the project, buy me a coffee! ☕</p>
+
+<p align="center">
+  <a href="https://ko-fi.com/R6R51FQ52H"><img src="assets/kofi-support.svg" width="212" alt="Support me on Ko-fi"></a>
+</p>
